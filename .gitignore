@@ -1,0 +1,13 @@
+data/
+weights/
+runs/
+*.pt
+*.pth
+*.torch
+*.zip
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.pytest_cache/
+*.egg-info/
+nohup.out

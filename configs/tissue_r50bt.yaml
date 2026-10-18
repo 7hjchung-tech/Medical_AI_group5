@@ -1,0 +1,13 @@
+_base_: base.yaml
+exp_name: tissue_r50bt_s0
+task: tissue
+model:
+  backbone: lunit_r50
+  ssl_key: BT
+  num_classes: 2           # 0=BG, 1=CA (255=UNK ignored)
+loss:
+  name: ce_dice
+  ce_weight: 1.0
+  dice_weight: 1.0
+  ignore_index: 255
+val_metric: miou

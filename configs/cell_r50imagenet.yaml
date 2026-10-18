@@ -1,0 +1,12 @@
+_base_: base.yaml
+exp_name: cell_r50in_s0
+task: cell
+model:
+  backbone: imagenet_r50
+  num_classes: 3           # 0=bg, 1=TC, 2=BC
+loss:
+  name: focal               # focal | focal_dice
+  gamma: 2.0
+  alpha: null               # per-class weights list or null
+  dice_weight: 1.0          # used only by focal_dice
+val_metric: mf1
