@@ -44,6 +44,7 @@ train:
   freeze_encoder_bn: false
   val_every: 5
   save_every: 1                # last.pt every N epochs
+  augment: true
   max_steps: null              # debug: stop after N optimizer steps
   subset: null                 # debug: use only first N train samples
 
