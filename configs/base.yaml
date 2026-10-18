@@ -1,7 +1,7 @@
 # Shared defaults. Task configs inherit via `_base_: base.yaml` and override keys (deep merge).
 seed: 0
 data:
-  root: data/ocelot2023_v1.0.1
+  root: data/ocelot2023_v1.0.1/ocelot2023_v1.0.1   # the zip extracts into a nested dir
   crop_size: 512            # train random crop; val uses full 1024
   cell_disk_radius: 7       # px @0.2 MPP (1.4 um), OCELOT paper
   num_workers: 6
@@ -10,8 +10,8 @@ data:
   # so there is no "lunit" option.
   norm: train
   norm_stats:
-    train_cell: {mean: [0.0, 0.0, 0.0], std: [1.0, 1.0, 1.0]}     # filled in Step 3
-    train_tissue: {mean: [0.0, 0.0, 0.0], std: [1.0, 1.0, 1.0]}   # filled in Step 3
+    train_cell: {mean: [0.761, 0.5776, 0.6962], std: [0.1897, 0.2432, 0.1846]}     # filled in Step 3
+    train_tissue: {mean: [0.7653, 0.5833, 0.6994], std: [0.1831, 0.2385, 0.188]}   # filled in Step 3
     imagenet: {mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225]}
   aug:
     hflip: 0.5
