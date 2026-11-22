@@ -1,6 +1,6 @@
-data/
-weights/
-runs/
+/data/
+/weights/
+/runs/
 *.pt
 *.pth
 *.torch
