@@ -1,0 +1,7 @@
+_base_: ../cell_r50bt.yaml
+exp_name: cell_r50swav_scr
+model:
+  backbone: lunit_r50
+  ssl_key: SwAV
+data:
+  aug_version: v1

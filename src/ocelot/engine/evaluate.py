@@ -161,6 +161,18 @@ def save_tissue_figure(img, gt, pred, path, title):
     plt.close(fig)
 
 
+def save_preds(cache, task, out):
+    """Raw (pre-post-process) probabilities for later re-evaluation without retraining.
+
+    One compressed npz per image: `probs` float16 [C', H, W] with C' = (TC, BC) for cell (bg = 1 - sum)
+    and (CA,) for tissue (BG = 1 - CA), plus `organ`. Image id = file stem.
+    """
+    out.mkdir(parents=True, exist_ok=True)
+    for meta, probs, _ in cache:
+        np.savez_compressed(out / f"{meta['id']}.npz", probs=probs[1:].astype(np.float16), organ=meta["organ"])
+    print(f"saved {len(cache)} {task} prob maps -> {out}")
+
+
 # ---------------------------------------------------------------- CLI
 def main():
     from ocelot.models.build import build_model
@@ -174,6 +186,8 @@ def main():
     ap.add_argument("--allow-test", action="store_true")
     ap.add_argument("--sweep", action="store_true", help="cell: tune threshold_abs × min_distance on val")
     ap.add_argument("--figures", type=int, default=3, help="n best + n worst examples (0 = none)")
+    ap.add_argument("--save-preds", action="store_true",
+                    help="save per-image fp16 probs to runs/<exp>/preds_<split>/ (cell: TC,BC; tissue: CA)")
     args = ap.parse_args()
     if args.split == "test" and not args.allow_test:
         raise SystemExit("Test evaluation is locked. Use --allow-test only for the final evaluation.")
@@ -191,7 +205,10 @@ def main():
     loader = make_loader(cfg, args.split, allow_test=args.allow_test)
     task = cfg["task"]
     cache = list(infer(model, loader, task, cfg["train"].get("amp", "fp16")))
-    result = {"exp": cfg["exp_name"], "split": args.split, "epoch": ck.get("epoch")}
+    result = {"exp": cfg["exp_name"], "split": args.split, "epoch": ck.get("epoch"),
+              "aug_version": cfg["data"].get("aug_version", "v1")}
+    if args.save_preds:
+        save_preds(cache, task, run / f"preds_{args.split}")
 
     if task == "cell":
         md, th = cfg["eval"]["min_distance"], cfg["eval"]["threshold_abs"]

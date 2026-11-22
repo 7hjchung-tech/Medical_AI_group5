@@ -1,0 +1,7 @@
+_base_: ../tissue_r50bt.yaml
+exp_name: tissue_r50moco_scr
+model:
+  backbone: lunit_r50
+  ssl_key: MoCoV2
+data:
+  aug_version: v1
