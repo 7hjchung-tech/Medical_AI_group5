@@ -1,0 +1,4 @@
+_base_: cell_vits16_b4-12_scr.yaml
+exp_name: cell_vits16_b4-12_frz_scr
+model:
+  freeze_encoder: true     # ViT trunk frozen for all 100 epochs; neck/decoder/head train
