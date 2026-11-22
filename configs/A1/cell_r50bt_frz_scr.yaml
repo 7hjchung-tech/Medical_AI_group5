@@ -1,0 +1,4 @@
+_base_: cell_r50bt_scr.yaml
+exp_name: cell_r50bt_frz_scr
+model:
+  freeze_encoder: true     # trunk frozen for all 100 epochs; decoder/head train

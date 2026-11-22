@@ -71,9 +71,109 @@ def test_lunit_weights_change_encoder():
         assert torch.equal(lunit.net.state_dict()[k], sd[k])
 
 
-def test_vit_placeholder():
-    with pytest.raises(NotImplementedError):
-        ViTSmall()
+# ------------------------------------------------------------------ ViT-S (A-1)
+HAS_DINO = resolve("weights/dino_vit_small_patch16_ep200.torch").exists()
+
+
+def vit_cfg(low=4, high=12, num_classes=2):
+    c = cfg("vit_s", num_classes)
+    c["model"].update(vit_patch=16, low_block=low, high_block=high)
+    return c
+
+
+@pytest.mark.parametrize("size", [512, 1024])
+def test_vit_output_shape(size):
+    m = build_model(vit_cfg(6, 12), pretrained=False).to(DEV).eval()
+    with torch.no_grad(), torch.autocast(DEV, dtype=torch.float16, enabled=DEV == "cuda"):
+        f = m.forward_features(torch.randn(1, 3, size, size, device=DEV))
+    assert f["low"].shape == (1, 256, size // 4, size // 4)
+    assert f["high"].shape == (1, 384, size // 16, size // 16)
+    assert f["aspp"].shape == (1, 256, size // 16, size // 16)
+    assert f["logits"].shape == (1, 2, size, size)
+
+
+def test_vit_blocks_and_pos_embed_224_matches_timm():
+    """At the pretraining size (14x14 grid) the resampled pos-embed is the original one and block outputs equal
+    timm's own forward."""
+    vit = ViTSmall(pretrained=False, low_block=4, high_block=12).eval()
+    torch.nn.init.normal_(vit.vit.pos_embed, std=0.02)
+    x = torch.randn(2, 3, 224, 224)
+    assert torch.equal(vit.pos_embed_for(14, 14), vit.vit.pos_embed)
+    with torch.no_grad():
+        ours = vit.forward_blocks(x, {4, 12})
+        t = vit.vit._pos_embed(vit.vit.patch_embed(x))
+        ref = {}
+        for i, blk in enumerate(vit.vit.blocks, 1):
+            t = blk(t)
+            ref[i] = t[:, 1:].transpose(1, 2).reshape(2, 384, 14, 14)
+    for i in (4, 12):
+        assert torch.allclose(ours[i], ref[i], atol=1e-5)
+    # other grids interpolate (and keep the cls entry)
+    pe = vit.pos_embed_for(32, 32)
+    assert pe.shape == (1, 1 + 32 * 32, 384) and torch.equal(pe[:, :1], vit.vit.pos_embed[:, :1])
+
+
+def test_vit_neck_high_starts_as_identity():
+    vit = ViTSmall(pretrained=False).eval()
+    f = torch.randn(1, 384, 8, 8)
+    assert torch.allclose(vit.neck_high(f), f, atol=1e-6)
+
+
+def test_vit_trunk_excludes_neck_and_layer_ids():
+    vit = ViTSmall(pretrained=False)
+    trunk_ids = {id(p) for p in vit.trunk().parameters()}
+    assert all(id(p) not in trunk_ids for p in vit.neck_low.parameters())
+    assert {vit.layer_id(n) for n, _ in vit.trunk().named_parameters()} == set(range(14))
+
+
+@pytest.mark.skipif(not HAS_DINO, reason="Lunit DINO weights not downloaded")
+def test_dino_weights_change_encoder():
+    rand = ViTSmall(pretrained=False)
+    path = resolve("weights/dino_vit_small_patch16_ep200.torch")
+    dino = ViTSmall(path, pretrained=True)
+    assert checksum(rand.vit) != checksum(dino.vit)
+    sd = torch.load(path, map_location="cpu", weights_only=True)
+    for k in ("pos_embed", "blocks.11.mlp.fc2.weight", "patch_embed.proj.weight"):
+        assert torch.equal(dino.vit.state_dict()[k], sd[k])
+
+
+def test_freeze_and_param_groups():
+    from ocelot.engine.train import build_param_groups, set_encoder_trainable, set_train_mode
+    tc = {"lr": 1e-4, "encoder_lr_mult": 0.1}
+    m = build_model(vit_cfg(), pretrained=False)
+    g = build_param_groups(m, tc)
+    assert len(g) == 2 and g[1]["base_lr"] == pytest.approx(1e-5)
+    assert sum(p.numel() for x in g for p in x["params"]) == sum(p.numel() for p in m.parameters())
+    gl = build_param_groups(m, tc, layer_decay=0.5)
+    assert len(gl) == 1 + 14 and gl[-1]["base_lr"] == pytest.approx(1e-5) and gl[1]["base_lr"] == pytest.approx(1e-5 * 0.5 ** 13)
+    set_encoder_trainable(m, False, False)
+    set_train_mode(m, 1, False)
+    assert not any(p.requires_grad for p in m.encoder.vit.parameters())
+    assert all(p.requires_grad for p in m.encoder.neck_low.parameters())
+    assert m.encoder.neck_low.training and not m.encoder.vit.training
+    # R50: trunk == whole encoder (baseline behaviour unchanged)
+    r = build_model(cfg(), pretrained=False)
+    assert r.encoder.trunk() is r.encoder
+    gr = build_param_groups(r, tc)
+    assert {id(p) for p in gr[1]["params"]} == {id(p) for p in r.encoder.parameters()}
+
+
+@pytest.mark.skipif(DEV != "cuda", reason="needs GPU")
+@pytest.mark.parametrize("bs,size", [(1, 1024), (8, 512)])
+def test_vit_peak_memory(bs, size):
+    m = build_model(vit_cfg(4, 12), pretrained=False).cuda().train()
+    opt = torch.optim.AdamW(m.parameters())
+    torch.cuda.empty_cache()
+    torch.cuda.reset_peak_memory_stats()
+    x = torch.randn(bs, 3, size, size, device="cuda")
+    y = torch.randint(0, 2, (bs, size, size), device="cuda")
+    with torch.autocast("cuda", dtype=torch.float16):
+        loss = torch.nn.functional.cross_entropy(m(x), y)
+    loss.backward()
+    opt.step()
+    peak = torch.cuda.max_memory_allocated() / 2**30
+    print(f"\n[peak memory] ViT-S/16 fp16 AMP train step bs={bs} {size}x{size}: {peak:.2f} GiB")
+    assert peak < torch.cuda.get_device_properties(0).total_memory / 2**30
 
 
 @pytest.mark.skipif(DEV != "cuda", reason="needs GPU")

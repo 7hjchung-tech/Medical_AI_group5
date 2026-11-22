@@ -30,6 +30,9 @@ model:
   aspp_dropout: 0.1
   extra_channels: 0            # Phase 2 fusion hook (Pred-to-inter-2 uses 32); 0 = off
   spatial_dropout: 0.0         # OCELOT paper puts dropout after ResNet blocks; off for baseline
+  freeze_encoder: false        # A-1: keep the pretrained trunk frozen for the whole run (neck/decoder/head train)
+  layer_decay: null            # A-1: ViT layer-wise lr decay (e.g. 0.75); null = off (baseline condition)
+  # vit_s only (A-1): vit_patch: 16, low_block: 4, high_block: 12   (blocks 1-indexed)
 
 train:
   epochs_stage1: 5             # encoder frozen

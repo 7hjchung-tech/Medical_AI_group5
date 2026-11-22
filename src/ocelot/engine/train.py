@@ -36,10 +36,12 @@ def setup_logger(path):
 
 
 def set_encoder_trainable(model, trainable, freeze_bn):
-    for p in model.encoder.parameters():
+    """Only the pretrained trunk is frozen/unfrozen (for R50 = the whole encoder; a ViT neck always trains)."""
+    trunk = model.encoder.trunk()
+    for p in trunk.parameters():
         p.requires_grad = trainable
     if freeze_bn:  # BN affine params frozen as well
-        for m in model.encoder.modules():
+        for m in trunk.modules():
             if isinstance(m, torch.nn.BatchNorm2d):
                 for p in m.parameters():
                     p.requires_grad = False
@@ -47,12 +49,29 @@ def set_encoder_trainable(model, trainable, freeze_bn):
 
 def set_train_mode(model, stage, freeze_bn):
     model.train()
+    trunk = model.encoder.trunk()
     if stage == 1:
-        model.encoder.eval()  # frozen encoder: keep BN running stats fixed too
+        trunk.eval()  # frozen encoder: keep BN running stats fixed too
     elif freeze_bn:
-        for m in model.encoder.modules():
+        for m in trunk.modules():
             if isinstance(m, torch.nn.BatchNorm2d):
                 m.eval()
+
+
+def build_param_groups(model, tc, layer_decay=None):
+    """[decoder/head/neck @ lr] + trunk @ lr × encoder_lr_mult (optionally split per ViT layer with
+    lr × encoder_lr_mult × layer_decay ** (num_layers - layer_id))."""
+    trunk = model.encoder.trunk()
+    trunk_ids = {id(p) for p in trunk.parameters()}
+    groups = [{"params": [p for p in model.parameters() if id(p) not in trunk_ids], "base_lr": tc["lr"]}]
+    enc_lr = tc["lr"] * tc["encoder_lr_mult"]
+    if not layer_decay:
+        return groups + [{"params": list(trunk.parameters()), "base_lr": enc_lr}]
+    by_layer = {}
+    for n, p in trunk.named_parameters():
+        by_layer.setdefault(model.encoder.layer_id(n), []).append(p)
+    top = max(by_layer)
+    return groups + [{"params": ps, "base_lr": enc_lr * layer_decay ** (top - i)} for i, ps in sorted(by_layer.items())]
 
 
 def lr_factor(epoch, frac, tc):
@@ -108,11 +127,11 @@ def main(argv=None):
     # model / optim
     model = build_model(cfg).to(dev)
     loss_fn = build_loss(cfg["loss"]).to(dev)
-    enc_params = list(model.encoder.parameters())
-    enc_ids = {id(p) for p in enc_params}
-    dec_params = [p for p in model.parameters() if id(p) not in enc_ids]
-    groups = [{"params": dec_params, "base_lr": tc["lr"]},
-              {"params": enc_params, "base_lr": tc["lr"] * tc["encoder_lr_mult"]}]
+    groups = build_param_groups(model, tc, cfg["model"].get("layer_decay"))
+    freeze_encoder = cfg["model"].get("freeze_encoder", False)  # trunk frozen for the whole run
+    log.info(f"params: trainable-outside-trunk={sum(p.numel() for p in groups[0]['params']) / 1e6:.2f}M "
+             f"trunk={sum(p.numel() for g_ in groups[1:] for p in g_['params']) / 1e6:.2f}M "
+             f"freeze_encoder={freeze_encoder} layer_decay={cfg['model'].get('layer_decay')}")
     opt = torch.optim.AdamW([{"params": g_["params"], "lr": g_["base_lr"]} for g_ in groups],
                             weight_decay=tc["weight_decay"])
     amp_dt = AMP_DTYPES[tc.get("amp", "fp16")]
@@ -143,8 +162,8 @@ def main(argv=None):
 
     for epoch in range(start_epoch, total_epochs):
         stage = 1 if epoch < tc["epochs_stage1"] else 2
-        set_encoder_trainable(model, stage == 2, freeze_bn)
-        set_train_mode(model, stage, freeze_bn)
+        set_encoder_trainable(model, stage == 2 and not freeze_encoder, freeze_bn)
+        set_train_mode(model, 1 if freeze_encoder else stage, freeze_bn)
         t0 = time.time()
         torch.cuda.reset_peak_memory_stats()
         run_loss, n_loss = 0.0, 0

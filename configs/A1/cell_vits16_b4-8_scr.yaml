@@ -1,0 +1,11 @@
+_base_: ../cell_r50bt.yaml
+exp_name: cell_vits16_b4-8_scr
+model:
+  backbone: vit_s          # Lunit DINO ViT-S/16 + 2-scale neck
+  vit_patch: 16
+  low_block: 4
+  high_block: 8
+  freeze_encoder: false
+  layer_decay: null
+data:
+  aug_version: v1
