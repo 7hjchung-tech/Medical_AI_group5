@@ -13,4 +13,5 @@ def build_model(cfg, pretrained=True):
         aspp_dilations=m.get("aspp_dilations", (6, 12, 18)),
         aspp_dropout=m.get("aspp_dropout", 0.1),
         extra_channels=m.get("extra_channels", 0),
+        organ_film=m.get("organ_film"),
     )

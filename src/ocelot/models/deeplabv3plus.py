@@ -60,18 +60,31 @@ class Decoder(nn.Module):
 
 
 class DeepLabV3Plus(nn.Module):
-    def __init__(self, backbone, num_classes, aspp_dilations=(6, 12, 18), aspp_dropout=0.1, extra_channels=0):
+    def __init__(self, backbone, num_classes, aspp_dilations=(6, 12, 18), aspp_dropout=0.1, extra_channels=0,
+                 organ_film=None):
         super().__init__()
         self.encoder = backbone
         self.aspp = ASPP(backbone.high_channels, 256, tuple(aspp_dilations), aspp_dropout)
+        # A-2 organ FiLM (off unless model.organ_film.enabled): applied to the ASPP output, before the fusion hook
+        self.organ_film = None
+        if organ_film and organ_film.get("enabled", False):
+            from ocelot.models.organ_film import OrganFiLM
+            self.organ_film = OrganFiLM(256, eps=organ_film.get("eps", 0.1), organs=organ_film.get("organs", "all"),
+                                        shift_tanh=organ_film.get("shift_tanh", False))
         # Phase-2 fusion hook: features concatenated right after ASPP (e.g. 32ch tissue context -> 288ch)
         self.extra_channels = extra_channels
         self.decoder = Decoder(backbone.low_channels, 256 + extra_channels)
         self.head = nn.Conv2d(256, num_classes, 1)
 
-    def forward_features(self, x, extra=None):
+    def forward_features(self, x, extra=None, organ=None):
         feats = self.encoder(x)
         aspp = self.aspp(feats["high"])
+        if self.organ_film is not None:
+            if organ is None:
+                raise ValueError("model.organ_film is enabled: pass organ ids (LongTensor [B], -1 = unknown)")
+            aspp = self.organ_film(aspp, organ)
+        elif organ is not None:
+            raise ValueError("organ ids given but model.organ_film is disabled")
         fused = aspp
         if self.extra_channels:
             if extra is None or extra.shape[1] != self.extra_channels:
@@ -86,5 +99,5 @@ class DeepLabV3Plus(nn.Module):
         return {"low": feats["low"], "high": feats["high"], "aspp": aspp, "fused": fused, "decoder": dec,
                 "logits": logits}
 
-    def forward(self, x, extra=None):
-        return self.forward_features(x, extra)["logits"]
+    def forward(self, x, extra=None, organ=None):
+        return self.forward_features(x, extra, organ)["logits"]
