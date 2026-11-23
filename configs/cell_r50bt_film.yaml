@@ -1,0 +1,19 @@
+# A-2: cell model + organ-conditioned FiLM on the ASPP output (default FiLM setting of the A-2 plan).
+# Variants by --opts, one change at a time, e.g.
+#   --opts model.organ_film.eps=0.3 exp_name=cell_r50bt_filme03_s0            (A2-2)
+#   --opts model.organ_film.dropout_p=0 exp_name=cell_r50bt_filmp0_s0          (A2-3)
+#   --opts "model.organ_film.organs=[kidney,head-and-neck]" exp_name=cell_r50bt_filmsel_s0   (A2-4)
+#   --opts model.organ_film.shuffle_seed=0 exp_name=cell_r50bt_filmshuf_s0    (K2 control)
+#   --opts seed=1 exp_name=cell_r50bt_filme01_s1                               (F1 seeds)
+_base_: cell_r50bt.yaml
+exp_name: cell_r50bt_filme01_s0
+model:
+  organ_film:
+    enabled: true
+    eps: 0.1            # scale stays in [1 - eps, 1 + eps]
+    dropout_p: 0.3      # organ -> "unknown" with this probability during training
+    l2_delta: 1.0e-2    # lambda * mean(delta^2) added to the loss (initial value, to confirm with the team)
+    organs: all         # all | [list of organ names]: organs not listed use the shared values only
+    shift_tanh: false   # true: bound the shift too, eps * tanh(b + delta_b)
+    shuffle_seed: null  # K2: fixed random permutation of organ labels (train + val), e.g. 0
+    lr_mult: 1.0        # FiLM-only learning-rate multiplier (A2-5: 100)
