@@ -6,6 +6,7 @@ Outputs go to runs/<exp>/eval_<split>/ and reports/figures/.
 """
 import argparse
 import collections
+import functools
 import json
 from pathlib import Path
 
@@ -29,15 +30,41 @@ def make_loader(cfg, split, ids=None, allow_test=False, batch_size=2, augment=Fa
                       collate_fn=collate, pin_memory=True)
 
 
+@functools.lru_cache(maxsize=4)
+def _shuffle_map(root, seed):
+    from ocelot.models.organ_film import shuffled_organ_map
+    return shuffled_organ_map(Path(root), seed)
+
+
+def organ_inputs(model, metas, cfg, device, organ_mode="true"):
+    """A-2: organ ids for a batch when the model has organ FiLM, else None.
+
+    organ_mode "true" = metadata organ (or the fixed shuffled label if model.organ_film.shuffle_seed is set, K2);
+    "unknown" = every image as unknown (shared FiLM values only, E1).
+    """
+    if getattr(model, "organ_film", None) is None:
+        return None
+    from ocelot.models.organ_film import UNKNOWN, organ_ids
+    if organ_mode == "unknown":
+        return torch.full((len(metas),), UNKNOWN, dtype=torch.long, device=device)
+    seed = ((cfg or {}).get("model", {}).get("organ_film") or {}).get("shuffle_seed")
+    smap = None
+    if seed is not None:
+        from ocelot.utils import resolve
+        smap = _shuffle_map(str(resolve(cfg["data"]["root"])), int(seed))
+    return organ_ids(metas, shuffle_map=smap, device=device)
+
+
 @torch.no_grad()
-def infer(model, loader, task, amp="fp16", device="cuda"):
+def infer(model, loader, task, amp="fp16", device="cuda", cfg=None, organ_mode="true"):
     """Yield per-image (meta, probs [C,H,W] float16 numpy, target) where target = points (cell) / mask (tissue)."""
     model.eval()
     dt = AMP_DTYPES[amp]
     for b in loader:
         x = b[f"{task}_img"].to(device, non_blocking=True)
+        organ = organ_inputs(model, b["meta"], cfg, device, organ_mode)
         with torch.autocast("cuda", dtype=dt, enabled=dt is not None):
-            logits = model(x)
+            logits = model(x) if organ is None else model(x, organ=organ)
         probs = F.softmax(logits.float(), 1).half().cpu().numpy()
         for n in range(len(x)):
             tgt = b["cell_points"][n].numpy() if task == "cell" else b["tissue_mask"][n].numpy()
@@ -83,11 +110,11 @@ def evaluate(model, loader, cfg, device="cuda"):
     amp = cfg["train"].get("amp", "fp16")
     if task == "cell":
         m = CellF1()
-        for _, probs, gt in infer(model, loader, task, amp, device):
+        for _, probs, gt in infer(model, loader, task, amp, device, cfg):
             m.update(cell_probs_to_points(probs, cfg["eval"]["min_distance"], cfg["eval"]["threshold_abs"]), gt)
         return m.compute()
     m = TissueIoU()
-    for _, probs, gt in infer(model, loader, task, amp, device):
+    for _, probs, gt in infer(model, loader, task, amp, device, cfg):
         m.update(probs.argmax(0), gt)
     return m.compute()
 
@@ -174,28 +201,49 @@ def main():
     ap.add_argument("--allow-test", action="store_true")
     ap.add_argument("--sweep", action="store_true", help="cell: tune threshold_abs × min_distance on val")
     ap.add_argument("--figures", type=int, default=3, help="n best + n worst examples (0 = none)")
+    ap.add_argument("--organ-mode", default="true", choices=["true", "unknown"],
+                    help="A-2 organ FiLM only: 'unknown' evaluates every image as organ-unknown (E1)")
+    ap.add_argument("--init-check", action="store_true",
+                    help="A-2 zero-init check: load a baseline checkpoint into a FiLM model (FiLM params stay 0)")
     args = ap.parse_args()
     if args.split == "test" and not args.allow_test:
         raise SystemExit("Test evaluation is locked. Use --allow-test only for the final evaluation.")
     if args.sweep and args.split != "val":
         raise SystemExit("Post-process tuning is only allowed on val.")
+    if args.sweep and args.organ_mode != "true":
+        raise SystemExit("--organ-mode unknown reuses the post-process tuned with the true organ (no --sweep).")
 
     cfg = load_config(args.config, args.opts)
     run = resolve("runs") / cfg["exp_name"]
-    out = run / f"eval_{args.split}"
+    suffix = "" if args.organ_mode == "true" else f"_{args.organ_mode}"
+    out = run / f"eval_{args.split}{suffix}{'_initcheck' if args.init_check else ''}"
     out.mkdir(parents=True, exist_ok=True)
     model = build_model(cfg, pretrained=False).cuda()
     ck = torch.load(args.ckpt or run / "best.pt", map_location="cpu", weights_only=False)
-    model.load_state_dict(ck["model"])
+    if args.init_check:
+        res = model.load_state_dict(ck["model"], strict=False)
+        bad = [k for k in res.missing_keys if not k.startswith("organ_film.")] + list(res.unexpected_keys)
+        if bad:
+            raise SystemExit(f"--init-check: checkpoint does not match beyond organ_film.*: {bad[:5]}")
+        print(f"init-check: organ_film params left at zero ({len(res.missing_keys)} missing keys, all organ_film.*)")
+    else:
+        model.load_state_dict(ck["model"])
     print(f"loaded {args.ckpt or run / 'best.pt'} (epoch {ck.get('epoch')})")
     loader = make_loader(cfg, args.split, allow_test=args.allow_test)
     task = cfg["task"]
-    cache = list(infer(model, loader, task, cfg["train"].get("amp", "fp16")))
-    result = {"exp": cfg["exp_name"], "split": args.split, "epoch": ck.get("epoch")}
+    cache = list(infer(model, loader, task, cfg["train"].get("amp", "fp16"), cfg=cfg, organ_mode=args.organ_mode))
+    result = {"exp": cfg["exp_name"], "split": args.split, "epoch": ck.get("epoch"), "organ_mode": args.organ_mode}
 
     if task == "cell":
         md, th = cfg["eval"]["min_distance"], cfg["eval"]["threshold_abs"]
         best_pp_path = run / "postprocess.json"
+        if args.init_check:
+            if not args.ckpt:
+                raise SystemExit("--init-check needs --ckpt <baseline best.pt>")
+            base_pp = Path(args.ckpt).parent / "postprocess.json"  # compare with the baseline's own post-process
+            best_pp_path = base_pp if base_pp.exists() else run / "_no_postprocess.json"
+            if args.sweep:
+                raise SystemExit("--init-check uses the baseline post-process (no --sweep)")
         if args.sweep:
             rows = []
             for t in cfg["eval"]["sweep_thresholds"]:

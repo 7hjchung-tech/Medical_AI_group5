@@ -21,6 +21,7 @@ from ocelot.data.dataset import OcelotDataset, collate
 from ocelot.engine.evaluate import AMP_DTYPES, evaluate, make_loader
 from ocelot.losses import build_loss
 from ocelot.models.build import build_model
+from ocelot.models.organ_film import apply_organ_dropout, organ_ids, shuffled_organ_map
 from ocelot.utils import git_hash, load_config, resolve, save_checkpoint, seed_everything
 
 
@@ -104,17 +105,34 @@ def main(argv=None):
     else:
         val_dl = make_loader(cfg, "val")
     log.info(f"exp={cfg['exp_name']} task={task} train={len(train_ds)} val={len(val_dl.dataset)} git={cfg['_meta']['git']}")
+    if (cfg["model"].get("organ_film") or {}).get("enabled"):
+        log.info(f"organ_film={cfg['model']['organ_film']}")
 
     # model / optim
     model = build_model(cfg).to(dev)
     loss_fn = build_loss(cfg["loss"]).to(dev)
+    # A-2 organ FiLM (None unless model.organ_film.enabled)
+    film = getattr(model, "organ_film", None)
+    film_cfg = cfg["model"].get("organ_film") or {}
+    film_l2 = float(film_cfg.get("l2_delta", 0.0)) if film is not None else 0.0
+    film_drop = float(film_cfg.get("dropout_p", 0.0)) if film is not None else 0.0
+    shuffle_map = None
+    if film is not None and film_cfg.get("shuffle_seed") is not None:
+        shuffle_map = shuffled_organ_map(resolve(cfg["data"]["root"]), int(film_cfg["shuffle_seed"]))
     enc_params = list(model.encoder.parameters())
-    enc_ids = {id(p) for p in enc_params}
-    dec_params = [p for p in model.parameters() if id(p) not in enc_ids]
+    film_params = list(film.parameters()) if film is not None else []
+    skip = {id(p) for p in enc_params} | {id(p) for p in film_params}
+    dec_params = [p for p in model.parameters() if id(p) not in skip]
     groups = [{"params": dec_params, "base_lr": tc["lr"]},
               {"params": enc_params, "base_lr": tc["lr"] * tc["encoder_lr_mult"]}]
-    opt = torch.optim.AdamW([{"params": g_["params"], "lr": g_["base_lr"]} for g_ in groups],
-                            weight_decay=tc["weight_decay"])
+    if film_params:  # no AdamW weight decay on FiLM; organ deltas get the explicit L2 term instead
+        # lr_mult: FiLM-only learning-rate multiplier. The 11/22 screening (lr_mult 1) left every FiLM value at
+        # random-walk size (~lr * sqrt(steps)), so A2-5 tests whether FiLM uses organs once it can move.
+        groups.append({"params": film_params, "base_lr": tc["lr"] * float(film_cfg.get("lr_mult", 1.0)),
+                       "weight_decay": 0.0})
+    opt = torch.optim.AdamW([{"params": g_["params"], "lr": g_["base_lr"],
+                              **({"weight_decay": g_["weight_decay"]} if "weight_decay" in g_ else {})}
+                             for g_ in groups], weight_decay=tc["weight_decay"])
     amp_dt = AMP_DTYPES[tc.get("amp", "fp16")]
     scaler = torch.amp.GradScaler("cuda", enabled=amp_dt == torch.float16)
     total_epochs = tc["epochs_stage1"] + tc["epochs_stage2"]
@@ -152,9 +170,14 @@ def main(argv=None):
         for it, b in enumerate(train_dl):
             x = b[f"{task}_img"].to(dev, non_blocking=True)
             y = b[f"{task}_mask"].to(dev, non_blocking=True)
+            organ = None
+            if film is not None:
+                organ = apply_organ_dropout(organ_ids(b["meta"], shuffle_map, dev), film_drop)
             with torch.autocast("cuda", dtype=amp_dt, enabled=amp_dt is not None):
-                logits = model(x)
+                logits = model(x) if organ is None else model(x, organ=organ)
             loss = loss_fn(logits.float(), y)
+            if film_l2 > 0:
+                loss = loss + film_l2 * film.l2_penalty()
             if not torch.isfinite(loss):
                 log.info(f"non-finite loss at epoch {epoch} it {it}: {loss.item()} — skipping batch")
                 opt.zero_grad(set_to_none=True)
