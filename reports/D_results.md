@@ -13,19 +13,32 @@ Stream D는 세포 검출 위치와 TC/BC 분류 성능을 분리해 보고, 원
 | 점수 선택    | validation 후처리 sweep 최고 mF1                               |
 | 공식 cell F1 | TC/BC class-aware, 15 px 매칭                                  |
 
+아래 성능 수치는 모두 백분율(%)이며, 변화량은 percentage point(pp)로 적었다.
+
 ## D-1 — 3ch softmax vs split head
 
 ### 비교 요약
 
-| 모델 | best epoch | 후처리 (threshold, min_distance) | TC F1 | BC F1 | **mF1** | TC P / R | BC P / R | class-agnostic detection F1 | matched class accuracy |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 3ch softmax baseline | 69 | 0.4, 9 | 74.51 | 60.29 | **67.40** | 76.22 / 72.88 | 49.41 / 77.31 | — | — |
-| objectness + class split | 94 | 0.4, 9 | 66.29 | 54.46 | **60.38** | 65.28 / 67.32 | 44.70 / 69.68 | 75.55 | 81.38 |
-| split − baseline |  |  | −8.22 pp | −5.83 pp | **−7.02 pp** |  |  |  |  |
+보고서에 기록된 baseline과 같은 GPU에서 다시 평가한 baseline을 함께 표시했다. split head와 직접 비교할 때는 같은 GPU의 3ch baseline을 기준으로 삼는다.
+
+| 모델 | best epoch | 후처리 (threshold, min_distance) | TC F1 | BC F1 | **mF1** | TC P / R | BC P / R | FP_BC |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3ch softmax baseline (기존 보고서) | 69 | 0.4, 9 | 74.51 | 60.29 | **67.40** | 76.22 / 72.88 | 49.41 / 77.31 | 6,650 |
+| 3ch softmax baseline (이번 GPU) | 69 | 0.4, 9 | 73.63 | 59.21 | **66.42** | 74.59 / 72.69 | 49.52 / 73.60 | 6,301 |
+| objectness + class split (이번 GPU) | 94 | 0.4, 9 | 66.29 | 54.46 | **60.38** | 65.28 / 67.32 | 44.70 / 69.68 | 7,241 |
+| split − 같은 GPU baseline |  |  | −7.34 pp | −4.74 pp | **−6.04 pp** |  | −4.82 / −3.92 pp | +940 |
+
+새 evaluator의 localization/classification 분해 지표는 같은 GPU에서 다시 평가한 baseline과 split head에 대해 비교한다.
+
+| 모델 | class-agnostic detection F1 | matched class accuracy |
+|---|---:|---:|
+| 3ch softmax baseline (이번 GPU) | 81.94 | 82.86 |
+| objectness + class split (이번 GPU) | 75.55 | 81.38 |
+| split − baseline | −6.40 pp | −1.49 pp |
 
 ### Validation mF1 후처리 sweep
 
-두 모델 모두 sweep 최고점은 threshold 0.4, min_distance 9였다.
+기존 보고서 baseline, 이번 GPU baseline, split head 모두 sweep 최고점은 threshold 0.4, min_distance 9였다. 이번 GPU baseline의 mF1은 66.42였다.
 
 **기존 보고서의 3ch baseline (mF1 %)**
 
@@ -49,19 +62,17 @@ Stream D는 세포 검출 위치와 TC/BC 분류 성능을 분리해 보고, 원
 
 ### D-1 결론
 
-기존 보고서의 baseline mF1 67.40에 비해 split head mF1은 60.38로 7.02%p 낮다. TC와 BC F1, precision, recall도 모두 split head가 낮았다. 따라서 현재 결과에서는 **D-1 split head를 후속 D-2/D-3의 기본 head로 채택하지 않고, 기존 3ch softmax를 기준으로 유지**한다.
-
-split head는 class-agnostic detection F1 75.55%, matched classification accuracy 81.38%를 기록했다. baseline의 같은 지표는 아직 기록되지 않았다.
+이번 GPU 3ch baseline과 비교해 split head의 mF1은 6.04%p 낮았고, TC/BC F1도 낮았다. class-agnostic detection F1은 81.94%에서 75.55%로, matched class accuracy는 82.86%에서 81.38%로 낮아졌다. FP_BC도 6,301에서 7,241로 증가했다. 따라서 **D-1 split head는 채택하지 않고 3ch softmax를 유지**한다. 기존 보고서 baseline mF1 67.40과 비교해도 split head는 7.02%p 낮다.
 
 ## D-2 — 원판 반지름 5 / 7 / 9 px
 
 기존 3ch softmax head와 BT encoder를 유지하고 radius만 바꿨다. radius 7은 같은 원격 GPU의 baseline run을 대조군으로 사용했다. 모든 행은 validation sweep 최고점(threshold 0.4, min_distance 9)이다.
 
-| radius (px) | exp | best epoch | TC F1 | BC F1 | **mF1** | TC P / R | BC P / R | detection F1 | matched class accuracy |
-|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 5 | `cell_r50bt_d2_r5_s0` | 44 | 71.54 | 58.37 | **64.96** | 74.22 / 69.05 | 49.03 / 72.13 | 81.25 | 81.53 |
-| 7 | `cell_r50bt_s0` (control) | 69 | 73.63 | 59.21 | **66.42** | 74.59 / 72.69 | 49.52 / 73.60 | 81.94 | 82.86 |
-| 9 | `cell_r50bt_d2_r9_s0` | 64 | 74.19 | 60.54 | **67.36** | 75.37 / 73.03 | 49.99 / 76.75 | 81.86 | 83.92 |
+| radius (px) | exp | best epoch | TC F1 | BC F1 | **mF1** | TC P / R | BC P / R | FP_BC | detection F1 | matched class accuracy |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 5 | `cell_r50bt_d2_r5_s0` | 44 | 71.54 | 58.37 | **64.96** | 74.22 / 69.05 | 49.03 / 72.13 | 6,300 | 81.25 | 81.53 |
+| 7 | `cell_r50bt_s0` (control) | 69 | 73.63 | 59.21 | **66.42** | 74.59 / 72.69 | 49.52 / 73.60 | 6,301 | 81.94 | 82.86 |
+| 9 | `cell_r50bt_d2_r9_s0` | 64 | 74.19 | 60.54 | **67.36** | 75.37 / 73.03 | 49.99 / 76.75 | 6,450 | 81.86 | 83.92 |
 
 radius 9가 이번 sweep에서 가장 높은 mF1과 matched classification accuracy를 냈다. radius 7 대비 mF1은 0.94%p, BC recall은 3.15%p 높았다. BC precision 증가는 0.47%p로 작다. 기존 보고서의 radius 7 baseline mF1은 67.40이므로 radius 9의 67.36과 비슷하다. 단일 seed 결과이며 후처리 선택도 val에 맞춘 값이다.
 
@@ -77,11 +88,11 @@ PYTHONPATH=src python -m ocelot.engine.train --config configs/cell_d3_base_tc20.
 
 **현재 sweep 결과 (radius 9)**
 
-| TC weight | mF1 | BC precision | BC recall | detection F1 | matched class accuracy |
-|---:|---:|---:|---:|---:|---:|
-| 1.0 (radius 9 control) | 67.36 | 49.99 | 76.75 | 81.86 | 83.92 |
-| 1.5 | **67.91** | **52.37** | 73.99 | 81.61 | **85.15** |
-| 2.0 | 67.17 | 51.64 | 73.18 | 81.12 | 84.78 |
+| TC weight | mF1 | BC precision | BC recall | FP_BC | detection F1 | matched class accuracy |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1.0 (radius 9 control) | 67.36 | 49.99 | 76.75 | 6,450 | 81.86 | 83.92 |
+| 1.5 | **67.91** | **52.37** | 73.99 | **5,653** | 81.61 | **85.15** |
+| 2.0 | 67.17 | 51.64 | 73.18 | 5,756 | 81.12 | 84.78 |
 
 weight 1.5가 세 설정 중 mF1과 BC precision이 가장 높았다. weight 1 대비 mF1은 +0.54%p, BC precision은 +2.38%p, matched classification accuracy는 +1.23%p였고, BC recall은 2.76%p 낮았다. weight 2.0은 mF1 67.17, BC precision 51.64%로 weight 1.5보다 낮았다. 세 설정 모두 최적 후처리는 threshold 0.4, min_distance 9다. 따라서 D-3에서는 **TC weight 1.5를 우선 설정으로 선택**한다.
 
@@ -98,11 +109,36 @@ PYTHONPATH=src python -m ocelot.engine.evaluate --config configs/cell_d4_softmax
 
 **D-4 sweep 결과**
 
-| 모델 | TTA | threshold | min_distance | TC / BC cutoff | TC F1 | BC F1 | **mF1** | BC P / R | detection F1 | matched class accuracy |
-|---|---|---:|---:|---|---:|---:|---:|---:|---:|---:|
-| D-3 weight 1.5, radius 9 | off | 0.4 | 12 | 0.3 / 0.4 | 75.10 | 62.20 | 68.65 | 56.04 / 69.87 | 82.04 | 85.75 |
-| D-3 weight 1.5, radius 9 | on | 0.4 | 11 | 0.3 / 0.4 | 76.36 | 62.60 | **69.48** | 57.21 / 69.12 | 82.82 | 86.13 |
+| 모델 | TTA | threshold | min_distance | TC / BC cutoff | TC F1 | BC F1 | **mF1** | BC P / R | FP_BC | detection F1 | matched class accuracy |
+|---|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| D-3 weight 1.5, radius 9 | off | 0.4 | 12 | 0.3 / 0.4 | 75.10 | 62.20 | 68.65 | 56.04 / 69.87 | 4,603 | 82.04 | 85.75 |
+| D-3 weight 1.5, radius 9 | on | 0.4 | 11 | 0.3 / 0.4 | 76.36 | 62.60 | **69.48** | 57.21 / 69.12 | **4,343** | 82.82 | 86.13 |
 
 TTA 적용 시 미적용 대비 mF1은 +0.83%p, BC precision은 +1.16%p, detection F1은 +0.79%p, matched classification accuracy는 +0.38%p였다. BC recall은 −0.76%p였다. 두 설정 모두 TC/BC cutoff는 0.3 / 0.4였고, TTA 결과의 최적 min_distance는 탐색 범위 하한인 11이다.
 
-최종 보고에는 class-aware mF1, class-agnostic detection precision/recall/F1, matched-cell classification accuracy, TC/BC별 precision·recall을 함께 기록한다. BC precision과 FP_BC 변화를 중심으로 본다. 후처리 선택은 val에서만 하고 test split은 사전 등록된 최종 평가에만 사용한다.
+## 최종 요약
+
+### 실험별 결론
+
+| 실험 | 결과 | 결정 |
+|---|---|---|
+| D-1 head 분리 | split mF1 60.38, 3ch baseline 67.40 | split head는 채택하지 않고 3ch softmax 유지 |
+| D-2 원판 반지름 | radius 5: 64.96, 7 baseline: 66.42 (기존 보고서: 67.40), 9: 67.36 | 후속 실험에 radius 9 사용 |
+| D-3 TC loss weight | weight 1: 67.36, 1.5: 67.91, 2: 67.17 | TC weight 1.5 선택; BC precision 상승, recall 하락 |
+| D-4 후처리 / TTA | TTA 적용 mF1 69.48, BC precision 57.21 | threshold 0.4, min_distance 11, TC/BC cutoff 0.3/0.4, TTA 적용 |
+
+### 최종 설정과 baseline 비교
+
+| 기준 모델 | mF1 | BC precision / recall | FP_BC | class-agnostic detection F1 | matched class accuracy |
+|---|---:|---:|---:|---:|---:|
+| 기존 보고서 baseline | 67.40 | 49.41 / 77.31 | 6,650 | — | — |
+| 이번 GPU baseline | 66.42 | 49.52 / 73.60 | 6,301 | 81.94 | 82.86 |
+| Stream D 최종 설정 | **69.48** | **57.21 / 69.12** | **4,343** | **82.82** | **86.13** |
+
+기존 보고서 baseline 대비 최종 설정은 mF1 +2.08%p, BC precision +7.80%p, FP_BC −2,307 (−34.7%)였다. 같은 GPU baseline 대비로는 mF1 +3.06%p, detection F1 +0.88%p, matched class accuracy +3.27%p, FP_BC −1,958 (−31.1%)다. BC recall은 기존 보고서 baseline보다 8.19%p, 같은 GPU baseline보다 4.48%p 낮아졌다. 위치 검출과 class 분류 지표를 함께 보면 BC 오검출 감소가 주된 개선이며, recall과 precision 간 trade-off가 남는다.
+
+**권장 Stream D 설정:** Lunit R50 BT, 3ch softmax head, cell disk radius 9 px, TC loss weight 1.5, threshold 0.4, min_distance 11, TC cutoff 0.3, BC cutoff 0.4, TTA on.
+
+지표 정의: class-agnostic detection F1은 TC/BC 라벨을 무시하고 15 px 안에서 점을 매칭해 계산한다. matched class accuracy는 그 매칭된 점 가운데 TC/BC 라벨까지 맞춘 비율이다. FP_BC는 BC로 예측했으나 GT BC와 매칭되지 않은 점 수다.
+
+모든 epoch 및 후처리 선택은 validation을 사용했고 seed는 0 하나뿐이므로, val 점수는 held-out 성능의 낙관적 추정치다. test split은 사용하지 않았으며 사전 등록된 최종 평가에서만 사용한다. TTA sweep의 최적 min_distance 11은 탐색 범위 하한이므로, 추가 여유가 있다면 9–12 px 구간을 좁혀 확인할 수 있다.
