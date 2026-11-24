@@ -75,15 +75,25 @@ PYTHONPATH=src python -m ocelot.engine.train --config configs/cell_d3_base_tc15.
 PYTHONPATH=src python -m ocelot.engine.train --config configs/cell_d3_base_tc20.yaml
 ```
 
+**현재 sweep 결과 (radius 9)**
+
+| TC weight | mF1 | BC precision | BC recall | detection F1 | matched class accuracy |
+|---:|---:|---:|---:|---:|---:|
+| 1.0 (radius 9 control) | 67.36 | 49.99 | 76.75 | 81.86 | 83.92 |
+| 1.5 | **67.91** | **52.37** | 73.99 | 81.61 | **85.15** |
+| 2.0 | 67.17 | 51.64 | 73.18 | 81.12 | 84.78 |
+
+weight 1.5가 세 설정 중 mF1과 BC precision이 가장 높았다. weight 1 대비 mF1은 +0.54%p, BC precision은 +2.38%p, matched classification accuracy는 +1.23%p였고, BC recall은 2.76%p 낮았다. weight 2.0은 mF1 67.17, BC precision 51.64%로 weight 1.5보다 낮았다. 세 설정 모두 최적 후처리는 threshold 0.4, min_distance 9다. 따라서 D-3에서는 **TC weight 1.5를 우선 설정으로 선택**한다.
+
 ### D-4 — 클래스별 cutoff, min_distance 11–15, TTA
 
 모델을 재학습하지 않고 validation에서 후처리만 비교한다. softmax 모델은 `cell_d4_softmax.yaml`, split 모델은 `cell_d4_split.yaml`을 사용한다. 각 설정은 min_distance 11–15와 클래스별 cutoff 후보를 sweep한다. `--tta`는 좌우 flip 및 90도 회전 8개 view의 예측을 평균한다.
 
 ```bash
 PYTHONPATH=src python -m ocelot.engine.evaluate --config configs/cell_d4_softmax.yaml \
-  --ckpt runs/cell_r50bt_d2_r9_s0/best.pt --sweep --figures 0
+  --ckpt runs/cell_r50bt_d3_base_tc15_s0/best.pt --sweep --figures 0
 PYTHONPATH=src python -m ocelot.engine.evaluate --config configs/cell_d4_softmax.yaml \
-  --ckpt runs/cell_r50bt_d2_r9_s0/best.pt --sweep --tta --figures 0
+  --ckpt runs/cell_r50bt_d3_base_tc15_s0/best.pt --sweep --tta --figures 0
 ```
 
 최종 보고에는 class-aware mF1, class-agnostic detection precision/recall/F1, matched-cell classification accuracy, TC/BC별 precision·recall을 함께 기록한다. BC precision과 FP_BC 변화를 중심으로 본다. 후처리 선택은 val에서만 하고 test split은 사전 등록된 최종 평가에만 사용한다.
