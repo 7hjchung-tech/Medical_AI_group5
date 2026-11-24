@@ -1,0 +1,11 @@
+_base_: cell_r50bt.yaml
+exp_name: cell_r50bt_d4_softmax_s0
+eval:
+  sweep_min_distances: [11, 12, 13, 14, 15]
+  class_thresholds: null
+  sweep_class_thresholds:
+    - {TC: 0.0, BC: 0.0}
+    - {TC: 0.2, BC: 0.2}
+    - {TC: 0.2, BC: 0.4}
+    - {TC: 0.3, BC: 0.4}
+    - {TC: 0.4, BC: 0.5}
