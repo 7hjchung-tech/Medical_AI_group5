@@ -53,25 +53,24 @@ Stream D는 세포 검출 위치와 TC/BC 분류 성능을 분리해 보고, 원
 
 split head는 class-agnostic detection F1 75.55%, matched classification accuracy 81.38%를 기록했다. baseline의 같은 지표는 아직 기록되지 않았다.
 
-## 남은 실험
+## D-2 — 원판 반지름 5 / 7 / 9 px
 
-### D-2 — 원판 반지름 5 / 7 / 9 px
+기존 3ch softmax head와 BT encoder를 유지하고 radius만 바꿨다. radius 7은 같은 원격 GPU의 baseline run을 대조군으로 사용했다. 모든 행은 validation sweep 최고점(threshold 0.4, min_distance 9)이다.
 
-baseline 3ch head를 유지하고 반지름만 바꾼다. 각 값은 새 학습이 필요하다.
+| radius (px) | exp | best epoch | TC F1 | BC F1 | **mF1** | TC P / R | BC P / R | detection F1 | matched class accuracy |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 5 | `cell_r50bt_d2_r5_s0` | 44 | 71.54 | 58.37 | **64.96** | 74.22 / 69.05 | 49.03 / 72.13 | 81.25 | 81.53 |
+| 7 | `cell_r50bt_s0` (control) | 69 | 73.63 | 59.21 | **66.42** | 74.59 / 72.69 | 49.52 / 73.60 | 81.94 | 82.86 |
+| 9 | `cell_r50bt_d2_r9_s0` | 64 | 74.19 | 60.54 | **67.36** | 75.37 / 73.03 | 49.99 / 76.75 | 81.86 | 83.92 |
 
-```bash
-for r in 5 7 9; do
-  PYTHONPATH=src python -m ocelot.engine.train --config configs/cell_r50bt.yaml \
-    --opts data.cell_disk_radius=$r exp_name=cell_r50bt_d2_r${r}_s0
-done
-```
+radius 9가 이번 sweep에서 가장 높은 mF1과 matched classification accuracy를 냈다. radius 7 대비 mF1은 0.94%p, BC recall은 3.15%p 높았다. BC precision 증가는 0.47%p로 작다. 기존 보고서의 radius 7 baseline mF1은 67.40이므로 radius 9의 67.36과 비슷하다. 단일 seed 결과이며 후처리 선택도 val에 맞춘 값이다.
 
 ### D-3 — TC class loss weight 1 / 1.5 / 2
 
-기존 FocalLoss의 `alpha`를 내부 클래스 순서 `[BG, TC, BC]`로 지정한다. weight 1은 `cell_r50bt.yaml`의 `alpha: null` 기준이며, 1.5와 2 설정은 각각 `cell_d3_base_tc15.yaml`, `cell_d3_base_tc20.yaml`이다.
+D-2에서 가장 높았던 radius 9를 고정하고 TC weight만 바꾼다. weight 1은 `cell_r50bt_d2_r9_s0` (기존 `alpha: null`)을 사용한다. 1.5와 2 설정도 radius 9로 맞췄으며, TC 가중치는 내부 클래스 순서 `[BG, TC, BC]`의 기존 FocalLoss `alpha`에 적용한다.
 
 ```bash
-PYTHONPATH=src python -m ocelot.engine.train --config configs/cell_r50bt.yaml
+# weight 1 control은 이미 완료된 cell_r50bt_d2_r9_s0
 PYTHONPATH=src python -m ocelot.engine.train --config configs/cell_d3_base_tc15.yaml
 PYTHONPATH=src python -m ocelot.engine.train --config configs/cell_d3_base_tc20.yaml
 ```
@@ -82,9 +81,9 @@ PYTHONPATH=src python -m ocelot.engine.train --config configs/cell_d3_base_tc20.
 
 ```bash
 PYTHONPATH=src python -m ocelot.engine.evaluate --config configs/cell_d4_softmax.yaml \
-  --ckpt runs/cell_r50bt_s0/best.pt --sweep --figures 0
+  --ckpt runs/cell_r50bt_d2_r9_s0/best.pt --sweep --figures 0
 PYTHONPATH=src python -m ocelot.engine.evaluate --config configs/cell_d4_softmax.yaml \
-  --ckpt runs/cell_r50bt_s0/best.pt --sweep --tta --figures 0
+  --ckpt runs/cell_r50bt_d2_r9_s0/best.pt --sweep --tta --figures 0
 ```
 
 최종 보고에는 class-aware mF1, class-agnostic detection precision/recall/F1, matched-cell classification accuracy, TC/BC별 precision·recall을 함께 기록한다. BC precision과 FP_BC 변화를 중심으로 본다. 후처리 선택은 val에서만 하고 test split은 사전 등록된 최종 평가에만 사용한다.

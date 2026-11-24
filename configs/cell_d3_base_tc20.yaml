@@ -1,4 +1,6 @@
 _base_: cell_r50bt.yaml
 exp_name: cell_r50bt_d3_base_tc20_s0
+data:
+  cell_disk_radius: 9
 loss:
   alpha: [1.0, 2.0, 1.0]  # Internal class ids: BG, TC, BC.
