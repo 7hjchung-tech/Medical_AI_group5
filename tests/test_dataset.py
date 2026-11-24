@@ -124,3 +124,63 @@ def test_pair_mode_alignment():
             corr = torch.corrcoef(torch.stack([down.flatten(), crop.flatten()]))[0, 1]
             # measured: correct offset >= 0.96, flipped/swapped offset <= 0.31
             assert corr > 0.9, corr
+
+
+# ------------------------------------------------------------------ aug v2 (A-1)
+AUG_V2 = {"hed": {"p": 1.0, "alpha": 0.2, "beta": 0.05}, "scale": {"p": 1.0, "range": [0.8, 1.25]}}
+
+
+def test_hed_jitter_identity_and_effect():
+    x = torch.rand(3, 32, 32) * 0.9 + 0.05
+    same = TR.hed_jitter(x, torch.ones(3), torch.zeros(3))
+    assert torch.allclose(same, x, atol=1e-4)
+    out = TR.hed_jitter(x, torch.tensor([1.1, 0.9, 1.0]), torch.tensor([0.02, -0.02, 0.0]))
+    assert out.shape == x.shape and 0 <= out.min() and out.max() <= 1 and (out - x).abs().mean() > 1e-3
+
+
+@pytest.mark.parametrize("s", [0.8, 1.25])
+def test_scaled_crop_points_follow_image(s):
+    """Bright dots at GT points must stay under the transformed points after crop + resize."""
+    rng = np.random.default_rng(0)
+    pts = np.concatenate([rng.integers(20, 1004, (60, 2)), np.ones((60, 1), int)], 1)
+    img = np.zeros((1024, 1024), np.uint8)
+    for x, y, _ in pts:
+        img[y - 3:y + 4, x - 3:x + 4] = 255
+    x0, y0, c = TR.scaled_crop_box(rng, 1024, 512, s)
+    assert c == round(512 / s)
+    p = TR.crop_points(pts, x0, y0, c)
+    out = TR.resize_array(np.ascontiguousarray(img[y0:y0 + c, x0:x0 + c]), 512, False)
+    q = TR.scale_points(p, c, 512)
+    assert len(q) > 5 and (out[q[:, 1], q[:, 0]] > 128).all()
+
+
+@needs_data
+@pytest.mark.parametrize("task", ["cell", "tissue"])
+def test_aug_v2_dataset(task):
+    cfg = dict(CFG["data"], aug=dict(CFG["data"]["aug"], **AUG_V2))
+    torch.manual_seed(0)
+    ds = OcelotDataset("train", task, cfg, augment=True, ids=["001", "002", "003"])
+    r = CFG["data"]["cell_disk_radius"]
+    for _ in range(3):
+        for k in range(3):
+            smp = ds[k]
+            assert smp[f"{task}_img"].shape == (3, 512, 512) and torch.isfinite(smp[f"{task}_img"]).all()
+            if task == "cell":
+                pts = smp["cell_points"].numpy()
+                assert (L.points_to_disk_mask(pts, 512, 512, r) == smp["cell_mask"].numpy()).all()
+            else:
+                assert set(torch.unique(smp["tissue_mask"]).tolist()) <= {0, 1, 255}
+
+
+@needs_data
+def test_aug_v1_samples_unchanged_by_v2_code():
+    """No scale/hed config -> identical samples for the same seed (v1 runs stay reproducible)."""
+    cfg1 = CFG["data"]
+    cfg_off = dict(cfg1, aug=dict(cfg1["aug"], hed={"p": 0.0}))  # hed present but off: must not draw from rng
+    a = OcelotDataset("train", "cell", cfg1, augment=True, ids=["001"])
+    b = OcelotDataset("train", "cell", cfg_off, augment=True, ids=["001"])
+    torch.manual_seed(3)
+    sa = a[0]
+    torch.manual_seed(3)
+    sb = b[0]
+    assert torch.equal(sa["cell_img"], sb["cell_img"]) and torch.equal(sa["cell_points"], sb["cell_points"])

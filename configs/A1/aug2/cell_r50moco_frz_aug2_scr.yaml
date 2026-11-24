@@ -1,0 +1,9 @@
+_base_: ../cell_r50moco_scr.yaml
+exp_name: cell_r50moco_frz_aug2_scr
+model:
+  freeze_encoder: true
+data:
+  aug_version: v2          # v1 (flip/rot90/color jitter/blur/noise) + HED stain jitter + random scale
+  aug:
+    hed: {p: 0.8, alpha: 0.2, beta: 0.05}        # stain s' = s*U(1±alpha) + U(±beta) per H/E/D channel (OD units)
+    scale: {p: 0.5, range: [0.8, 1.25]}          # log-uniform zoom of the 512 crop (train only)

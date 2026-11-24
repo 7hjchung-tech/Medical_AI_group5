@@ -77,7 +77,11 @@ class OcelotDataset(Dataset):
         i = self.ids[idx]
         m = self.meta[i]
         rng = np.random.default_rng(int(torch.randint(0, 2**31 - 1, (1,)).item()))
-        g = TR.sample_geom(rng, self.cfg.get("aug", {})) if self.augment else {"hflip": False, "vflip": False, "k": 0}
+        aug = self.cfg.get("aug", {})
+        g = TR.sample_geom(rng, aug) if self.augment else {"hflip": False, "vflip": False, "k": 0}
+        # aug v2 random scale: only with a random crop (not in pair mode); no rng draw when not configured,
+        # so aug v1 produces exactly the same samples as before
+        s = TR.sample_scale(rng, aug) if self.crop and aug.get("scale") else 1.0
         out = {"meta": {"id": i, "organ": m["organ"]}}
 
         if self.task in ("cell", "pair"):
@@ -85,9 +89,14 @@ class OcelotDataset(Dataset):
             size = img.shape[0]
             pts = read_cell_csv(self.root / f"annotations/{self.split}/cell/{i}.csv")
             img, pts = TR.geom_array(img, g), TR.geom_points(pts, size, g)
-            x0, y0, c = TR.random_crop_box(rng, size, self.crop)
+            if s != 1.0:
+                x0, y0, c = TR.scaled_crop_box(rng, size, self.crop, s)
+            else:
+                x0, y0, c = TR.random_crop_box(rng, size, self.crop)
             img = img[y0:y0 + c, x0:x0 + c]
             pts = TR.crop_points(pts, x0, y0, c)
+            if s != 1.0:  # resize the source box to the crop size; the disk radius stays fixed (7 px)
+                img, pts, c = TR.resize_array(img, self.crop, False), TR.scale_points(pts, c, self.crop), self.crop
             out["cell_img"] = self._finish_img(img, "cell", rng)
             out["cell_mask"] = torch.from_numpy(L.points_to_disk_mask(pts, c, c, self.radius)).long()
             out["cell_points"] = torch.from_numpy(pts)
@@ -96,8 +105,13 @@ class OcelotDataset(Dataset):
             img = self._img("tissue", i)
             mask = L.tissue_raw_to_internal(np.array(Image.open(self.root / f"annotations/{self.split}/tissue/{i}.png")))
             img, mask = TR.geom_array(img, g), TR.geom_array(mask, g)
-            x0, y0, c = TR.random_crop_box(rng, img.shape[0], self.crop)
+            if s != 1.0:
+                x0, y0, c = TR.scaled_crop_box(rng, img.shape[0], self.crop, s)
+            else:
+                x0, y0, c = TR.random_crop_box(rng, img.shape[0], self.crop)
             img, mask = img[y0:y0 + c, x0:x0 + c], mask[y0:y0 + c, x0:x0 + c]
+            if s != 1.0:
+                img, mask = TR.resize_array(img, self.crop, False), TR.resize_array(mask, self.crop, True)
             out["tissue_img"] = self._finish_img(img, "tissue", rng)
             out["tissue_mask"] = torch.from_numpy(np.ascontiguousarray(mask)).long()
 

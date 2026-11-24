@@ -70,11 +70,65 @@ def crop_points(pts, x0, y0, c):
     return pts[keep]
 
 
+# ---------------------------------------------------------------- random scale (aug v2)
+def sample_scale(rng, aug_cfg):
+    """Zoom factor s (>1 = magnify): the crop reads a (crop / s)² region and resizes it to crop². 1.0 = off."""
+    sc = aug_cfg.get("scale") or {}
+    if rng.random() >= sc.get("p", 0.0):
+        return 1.0
+    lo, hi = sc.get("range", (1.0, 1.0))
+    return float(np.exp(rng.uniform(np.log(lo), np.log(hi))))  # log-uniform: symmetric zoom in / out
+
+
+def scaled_crop_box(rng, size, crop, s):
+    """Source box side for output `crop` at zoom `s` (clipped to the image)."""
+    src = min(size, max(1, int(round(crop / s))))
+    return random_crop_box(rng, size, src)
+
+
+def resize_array(a, out, nearest):
+    """(H, W[, C]) uint8 -> (out, out[, C]); nearest for label maps, bilinear (antialiased) for images."""
+    from PIL import Image
+    if a.shape[0] == out:
+        return a
+    return np.array(Image.fromarray(a).resize((out, out), Image.NEAREST if nearest else Image.BILINEAR))
+
+
+def scale_points(pts, src, out):
+    """Points in a src×src crop -> out×out (pixel-center convention)."""
+    pts = np.array(pts, dtype=np.int64).reshape(-1, 3).copy()
+    if src == out or len(pts) == 0:
+        return pts
+    f = out / src
+    xy = np.floor((pts[:, :2] + 0.5) * f).astype(np.int64)
+    pts[:, :2] = np.clip(xy, 0, out - 1)
+    return pts
+
+
 # ---------------------------------------------------------------- color / normalization
+# skimage.color.rgb_from_hed (Ruifrok & Johnston); rows = H, E, DAB optical-density vectors
+RGB_FROM_HED = torch.tensor([[0.65, 0.70, 0.29], [0.07, 0.99, 0.11], [0.27, 0.57, 0.78]])
+HED_FROM_RGB = torch.linalg.inv(RGB_FROM_HED)
+
+
+def hed_jitter(x, alpha, beta):
+    """Stain jitter (Tellez et al. 2018) on float [0, 1] RGB (3, H, W): optical density -> HED stains,
+    s' = s * alpha + beta per stain channel, back to RGB. alpha = 1, beta = 0 is the identity (up to 1e-6 clipping).
+    beta is in optical-density units."""
+    od = -torch.log(x.clamp_min(1e-6))                       # (3, H, W)
+    s = torch.einsum("chw,cd->dhw", od, HED_FROM_RGB)       # stains
+    s = s * alpha.view(3, 1, 1) + beta.view(3, 1, 1)
+    od2 = torch.einsum("dhw,dc->chw", s, RGB_FROM_HED)
+    return torch.exp(-od2).clamp(0, 1)
+
+
 class ColorAug:
-    """Weak photometric aug on float tensors in [0, 1] (C, H, W)."""
+    """Photometric aug on float tensors in [0, 1] (C, H, W): optional HED stain jitter (aug v2), color jitter,
+    blur, noise."""
 
     def __init__(self, aug_cfg):
+        hed = aug_cfg.get("hed") or {}
+        self.hed_p, self.hed_a, self.hed_b = hed.get("p", 0.0), hed.get("alpha", 0.0), hed.get("beta", 0.0)
         cj = aug_cfg.get("color_jitter") or {}
         self.cj_p = cj.get("p", 0.0)
         self.cj = T.ColorJitter(cj.get("brightness", 0), cj.get("contrast", 0), cj.get("saturation", 0),
@@ -85,6 +139,10 @@ class ColorAug:
         self.noise_p, self.noise_std = nz.get("p", 0.0), nz.get("std", 0.0)
 
     def __call__(self, x, rng):
+        if self.hed_p and rng.random() < self.hed_p:
+            a = torch.from_numpy(rng.uniform(1 - self.hed_a, 1 + self.hed_a, 3)).float()
+            b = torch.from_numpy(rng.uniform(-self.hed_b, self.hed_b, 3)).float()
+            x = hed_jitter(x, a, b)
         if rng.random() < self.cj_p:
             x = self.cj(x)
         if rng.random() < self.blur_p:
