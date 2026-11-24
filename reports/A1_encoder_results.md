@@ -6,7 +6,7 @@ Setup details: [A1_step0.md](A1_step0.md).
 
 ## Tissue segmentation (mIoU, BG/CA)
 
-| run | encoder | (low, high) block | frozen | aug | epochs | best ep | train time (min) | peak mem (GiB) | IoU BG | IoU CA | **mIoU** | Δ vs R50-BT |
+| run | encoder | (low, high) block | frozen | aug | epochs | best ep | train time (min) | peak mem (GiB) | IoU BG | IoU CA | **mIoU** | Δ vs R50-BT (same aug) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | tissue_r50bt_frz_scr | Lunit R50 BT | - | yes | v1 | 100 | 74 | 24 | 1.15 | 86.58 | 82.00 | **84.29** | +1.14 |
 | tissue_r50bt_scr | Lunit R50 BT | - | no | v1 | 100 | 84 | 37 | 3.21 | 85.76 | 80.54 | **83.15** | +0.00 |
@@ -17,10 +17,15 @@ Setup details: [A1_step0.md](A1_step0.md).
 | tissue_vits16_b4-8_scr | DINO ViT-S/16 | (4, 8) | no | v1 | 100 | 54 | 31 | 2.05 | 83.50 | 76.86 | **80.18** | -2.97 |
 | tissue_vits16_b6-12_scr | DINO ViT-S/16 | (6, 12) | no | v1 | 100 | 59 | 38 | 2.55 | 85.01 | 79.97 | **82.49** | -0.66 |
 | tissue_vits16_b8-12_scr | DINO ViT-S/16 | (8, 12) | no | v1 | 100 | 99 | 38 | 2.54 | 84.99 | 79.67 | **82.33** | -0.82 |
+| tissue_r50bt_aug2_scr | Lunit R50 BT | - | no | v2 | 100 | 64 | 38 | 3.27 | 85.55 | 79.20 | **82.38** | +0.00 |
+| tissue_r50bt_frz_aug2_scr | Lunit R50 BT | - | yes | v2 | 100 | 54 | 25 | 1.15 | 86.79 | 81.91 | **84.35** | +1.97 |
+| tissue_r50moco_aug2_scr | Lunit R50 MoCoV2 | - | no | v2 | 100 | 54 | 37 | 3.20 | 84.17 | 77.86 | **81.02** | -1.36 |
+| tissue_r50moco_frz_aug2_scr | Lunit R50 MoCoV2 | - | yes | v2 | 100 | 74 | 25 | 1.15 | 85.00 | 79.94 | **82.47** | +0.09 |
+| tissue_vits16_b4-12_aug2_scr | DINO ViT-S/16 | (4, 12) | no | v2 | 100 | 44 | 39 | 2.54 | 84.99 | 79.84 | **82.42** | +0.04 |
 
 ## Cell detection (OCELOT official-equivalent F1, 15 px)
 
-| run | encoder | (low, high) block | frozen | aug | epochs | best ep | train time (min) | peak mem (GiB) | post-process (thr, md) | F1 TC | F1 BC | **BC precision** | BC recall | **mF1** | Δ vs R50-BT |
+| run | encoder | (low, high) block | frozen | aug | epochs | best ep | train time (min) | peak mem (GiB) | post-process (thr, md) | F1 TC | F1 BC | **BC precision** | BC recall | **mF1** | Δ vs R50-BT (same aug) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | cell_r50bt_frz_scr | Lunit R50 BT | - | yes | v1 | 100 | 69 | 23 | 1.16 | 0.4, 9 | 76.36 | 62.46 | **55.09** | 72.11 | **69.41** | +2.94 |
 | cell_r50bt_scr | Lunit R50 BT | - | no | v1 | 100 | 64 | 36 | 3.22 | 0.4, 9 | 73.34 | 59.59 | **49.07** | 75.86 | **66.47** | +0.00 |
@@ -29,8 +34,13 @@ Setup details: [A1_step0.md](A1_step0.md).
 | cell_vits16_b4-12_frz_scr | DINO ViT-S/16 | (4, 12) | yes | v1 | 100 | 74 | 23 | 1.04 | 0.4, 9 | 73.21 | 58.97 | **53.26** | 66.05 | **66.09** | -0.38 |
 | cell_vits16_b4-12_scr | DINO ViT-S/16 | (4, 12) | no | v1 | 100 | 54 | 39 | 2.55 | 0.4, 9 | 75.04 | 61.81 | **58.11** | 66.01 | **68.42** | +1.96 |
 | cell_vits16_b6-12_scr | DINO ViT-S/16 | (6, 12) | no | v1 | 100 | 59 | 39 | 2.55 | 0.4, 9 | 74.82 | 61.98 | **56.90** | 68.06 | **68.40** | +1.93 |
+| cell_r50bt_aug2_scr | Lunit R50 BT | - | no | v2 | 100 | 74 | 37 | 3.21 | 0.4, 9 | 73.23 | 59.91 | **48.86** | 77.42 | **66.57** | +0.00 |
+| cell_r50bt_frz_aug2_scr | Lunit R50 BT | - | yes | v2 | 100 | 49 | 24 | 1.16 | 0.4, 9 | 76.30 | 62.79 | **53.43** | 76.13 | **69.54** | +2.97 |
+| cell_r50moco_aug2_scr | Lunit R50 MoCoV2 | - | no | v2 | 100 | 34 | 36 | 3.21 | 0.4, 9 | 74.38 | 59.99 | **51.55** | 71.71 | **67.18** | +0.61 |
+| cell_r50moco_frz_aug2_scr | Lunit R50 MoCoV2 | - | yes | v2 | 100 | 59 | 24 | 1.22 | 0.4, 9 | 75.93 | 62.35 | **56.83** | 69.06 | **69.14** | +2.57 |
+| cell_vits16_b4-12_aug2_scr | DINO ViT-S/16 | (4, 12) | no | v2 | 100 | 69 | 39 | 2.55 | 0.4, 9 | 75.62 | 61.60 | **57.38** | 66.48 | **68.61** | +2.04 |
 
-## Per-organ tissue mIoU (Δ vs tissue_r50bt_scr in parentheses)
+## Per-organ tissue mIoU (Δ vs R50-BT with the same aug, in parentheses)
 
 | run | bladder | endometrium | head-and-neck | kidney | prostate | stomach |
 |---|---|---|---|---|---|---|
@@ -43,8 +53,13 @@ Setup details: [A1_step0.md](A1_step0.md).
 | tissue_vits16_b4-8_scr | 73.5 (+0.2) | 89.5 (-1.6) | 81.6 (-5.6) | 73.9 (-6.0) | 76.8 (-5.2) | 58.4 (-1.2) |
 | tissue_vits16_b6-12_scr | 74.4 (+1.2) | 90.5 (-0.6) | 82.2 (-5.0) | 79.9 (+0.1) | 77.5 (-4.5) | 59.9 (+0.3) |
 | tissue_vits16_b8-12_scr | 74.6 (+1.3) | 90.6 (-0.4) | 83.8 (-3.5) | 78.3 (-1.6) | 78.5 (-3.5) | 59.5 (-0.1) |
+| tissue_r50bt_aug2_scr | 75.9 | 89.7 | 80.9 | 78.3 | 79.6 | 59.4 |
+| tissue_r50bt_frz_aug2_scr | 79.9 (+4.0) | 91.7 (+2.0) | 85.1 (+4.2) | 81.1 (+2.8) | 78.7 (-0.9) | 59.8 (+0.3) |
+| tissue_r50moco_aug2_scr | 73.9 (-2.1) | 90.6 (+0.9) | 83.2 (+2.3) | 75.2 (-3.1) | 77.9 (-1.8) | 59.8 (+0.4) |
+| tissue_r50moco_frz_aug2_scr | 73.3 (-2.7) | 90.5 (+0.8) | 83.3 (+2.4) | 80.8 (+2.4) | 77.4 (-2.2) | 60.1 (+0.6) |
+| tissue_vits16_b4-12_aug2_scr | 74.2 (-1.8) | 90.3 (+0.5) | 77.3 (-3.6) | 80.2 (+1.8) | 79.5 (-0.1) | 59.4 (-0.0) |
 
-## Per-organ cell mF1 (Δ vs cell_r50bt_scr in parentheses)
+## Per-organ cell mF1 (Δ vs R50-BT with the same aug, in parentheses)
 
 | run | bladder | endometrium | head-and-neck | kidney | prostate | stomach |
 |---|---|---|---|---|---|---|
@@ -55,12 +70,32 @@ Setup details: [A1_step0.md](A1_step0.md).
 | cell_vits16_b4-12_frz_scr | 55.9 (-5.5) | 70.0 (-0.1) | 52.2 (-12.5) | 68.3 (+5.6) | 56.7 (-4.8) | 52.4 (-14.0) |
 | cell_vits16_b4-12_scr | 58.3 (-3.2) | 70.9 (+0.8) | 59.6 (-5.1) | 70.3 (+7.6) | 61.0 (-0.5) | 59.3 (-7.1) |
 | cell_vits16_b6-12_scr | 59.0 (-2.5) | 70.5 (+0.4) | 62.3 (-2.4) | 69.2 (+6.5) | 60.5 (-1.0) | 60.5 (-5.9) |
+| cell_r50bt_aug2_scr | 60.8 | 72.0 | 58.6 | 62.2 | 60.8 | 63.2 |
+| cell_r50bt_frz_aug2_scr | 61.0 (+0.1) | 72.0 (-0.1) | 59.3 (+0.6) | 71.7 (+9.5) | 63.2 (+2.5) | 65.8 (+2.6) |
+| cell_r50moco_aug2_scr | 55.3 (-5.6) | 70.1 (-2.0) | 59.1 (+0.5) | 70.0 (+7.8) | 59.6 (-1.1) | 68.5 (+5.3) |
+| cell_r50moco_frz_aug2_scr | 60.4 (-0.4) | 72.7 (+0.7) | 53.1 (-5.6) | 71.9 (+9.7) | 61.0 (+0.3) | 65.9 (+2.6) |
+| cell_vits16_b4-12_aug2_scr | 59.8 (-1.0) | 70.8 (-1.3) | 55.8 (-2.8) | 67.3 (+5.0) | 62.2 (+1.5) | 62.8 (-0.4) |
+
+## aug v1 → v2 (same config; v2 = v1 + HED stain jitter + random scale 0.8–1.25)
+
+| config | task | v1 | v2 | Δ | v1 BC precision | v2 BC precision | v1 best ep | v2 best ep |
+|---|---|---|---|---|---|---|---|---|
+| r50bt | cell | 66.47 | 66.57 | **+0.10** | 49.07 | 48.86 | 64 | 74 |
+| r50bt_frz | cell | 69.41 | 69.54 | **+0.13** | 55.09 | 53.43 | 69 | 49 |
+| r50moco | cell | 68.74 | 67.18 | **-1.56** | 55.94 | 51.55 | 34 | 34 |
+| vits16_b4-12 | cell | 68.42 | 68.61 | **+0.18** | 58.11 | 57.38 | 54 | 69 |
+| r50bt | tissue | 83.15 | 82.38 | **-0.77** | - | - | 84 | 64 |
+| r50bt_frz | tissue | 84.29 | 84.35 | **+0.06** | - | - | 74 | 54 |
+| r50moco | tissue | 80.63 | 81.02 | **+0.38** | - | - | 4 | 54 |
+| vits16_b4-12 | tissue | 82.59 | 82.42 | **-0.18** | - | - | 69 | 44 |
 
 ## Figures
 
 ![tissue_encoders](figures/A1/tissue_encoders.png)
 ![cell_encoders](figures/A1/cell_encoders.png)
 ![freeze_vs_ft](figures/A1/freeze_vs_ft.png)
+![aug_v1_vs_v2_tissue](figures/A1/aug_v1_vs_v2_tissue.png)
+![aug_v1_vs_v2_cell](figures/A1/aug_v1_vs_v2_cell.png)
 
 Grey bar / dashed line = R50-BT reference (`*_r50bt_scr`).
 
@@ -84,6 +119,16 @@ Grey bar / dashed line = R50-BT reference (`*_r50bt_scr`).
 | tissue_vits16_b4-8_scr | `configs/A1/tissue_vits16_b4-8_scr.yaml` | `runs/tissue_vits16_b4-8_scr/best.pt` | `runs/tissue_vits16_b4-8_scr/preds_val/` |
 | tissue_vits16_b6-12_scr | `configs/A1/tissue_vits16_b6-12_scr.yaml` | `runs/tissue_vits16_b6-12_scr/best.pt` | `runs/tissue_vits16_b6-12_scr/preds_val/` |
 | tissue_vits16_b8-12_scr | `configs/A1/tissue_vits16_b8-12_scr.yaml` | `runs/tissue_vits16_b8-12_scr/best.pt` | `runs/tissue_vits16_b8-12_scr/preds_val/` |
+| cell_r50bt_aug2_scr | `configs/A1/aug2/cell_r50bt_aug2_scr.yaml` | `runs/cell_r50bt_aug2_scr/best.pt` | `runs/cell_r50bt_aug2_scr/preds_val/` |
+| cell_r50bt_frz_aug2_scr | `configs/A1/aug2/cell_r50bt_frz_aug2_scr.yaml` | `runs/cell_r50bt_frz_aug2_scr/best.pt` | `runs/cell_r50bt_frz_aug2_scr/preds_val/` |
+| cell_r50moco_aug2_scr | `configs/A1/aug2/cell_r50moco_aug2_scr.yaml` | `runs/cell_r50moco_aug2_scr/best.pt` | `runs/cell_r50moco_aug2_scr/preds_val/` |
+| cell_r50moco_frz_aug2_scr | `configs/A1/aug2/cell_r50moco_frz_aug2_scr.yaml` | `runs/cell_r50moco_frz_aug2_scr/best.pt` | `runs/cell_r50moco_frz_aug2_scr/preds_val/` |
+| cell_vits16_b4-12_aug2_scr | `configs/A1/aug2/cell_vits16_b4-12_aug2_scr.yaml` | `runs/cell_vits16_b4-12_aug2_scr/best.pt` | `runs/cell_vits16_b4-12_aug2_scr/preds_val/` |
+| tissue_r50bt_aug2_scr | `configs/A1/aug2/tissue_r50bt_aug2_scr.yaml` | `runs/tissue_r50bt_aug2_scr/best.pt` | `runs/tissue_r50bt_aug2_scr/preds_val/` |
+| tissue_r50bt_frz_aug2_scr | `configs/A1/aug2/tissue_r50bt_frz_aug2_scr.yaml` | `runs/tissue_r50bt_frz_aug2_scr/best.pt` | `runs/tissue_r50bt_frz_aug2_scr/preds_val/` |
+| tissue_r50moco_aug2_scr | `configs/A1/aug2/tissue_r50moco_aug2_scr.yaml` | `runs/tissue_r50moco_aug2_scr/best.pt` | `runs/tissue_r50moco_aug2_scr/preds_val/` |
+| tissue_r50moco_frz_aug2_scr | `configs/A1/aug2/tissue_r50moco_frz_aug2_scr.yaml` | `runs/tissue_r50moco_frz_aug2_scr/best.pt` | `runs/tissue_r50moco_frz_aug2_scr/preds_val/` |
+| tissue_vits16_b4-12_aug2_scr | `configs/A1/aug2/tissue_vits16_b4-12_aug2_scr.yaml` | `runs/tissue_vits16_b4-12_aug2_scr/best.pt` | `runs/tissue_vits16_b4-12_aug2_scr/preds_val/` |
 
 ## Conclusions (single seed, val — treat ≤ 1–2 point gaps as noise)
 
@@ -138,10 +183,25 @@ Caveat: +1.1 / +2.9 from one seed; confirm with 3 seeds before treating it as th
 6. Post-processing: every cell run picks thr 0.4 / min_distance 9 — the edge of the grid; extend to 11, 13.
 7. A1-4 (per-block linear-probe curve) was not run (time).
 
+### aug v2 (HED stain jitter + random scale 0.8–1.25), 2026-11-24
+- Effect is within seed noise: |Δ| ≤ 0.4 for 6 of 8 paired configs (cell +0.10 / +0.13 / +0.18, tissue +0.06 / +0.38 / −0.18).
+  Two drops: MoCoV2-FT cell −1.56 (BC precision 55.9 → 51.6), R50-BT-FT tissue −0.77.
+- The data-scarcity hypothesis is **not** supported for this kind of aug: v2 does not close the frozen-vs-FT gap
+  (R50-BT cell FT 66.57 vs frozen 69.54; tissue 82.38 vs 84.35). Over-fitting of the encoder under full FT
+  is not cured by more photometric/scale diversity — freezing remains the bigger lever.
+- BC precision does not improve with v2 (it drops slightly in 4/4 cell configs): BC false positives are not a
+  stain-variation problem.
+- New: MoCoV2 frozen (v2 only) — cell 69.14 (BC P 56.8) / tissue 82.47. Cell ≈ R50-BT frozen, tissue −1.9.
+- Recommendation for A-2 unchanged: R50-BT frozen. aug v2 is neutral, so either version is fine; keep v1 for
+  comparability unless seeds ×3 show a consistent v2 gain.
+- Caveat: single seed; the stronger augs (elastic, mixup/cutmix, multi-organ stain normalisation) are untested.
+
 ### Shared-record lines (Notion 「공유 기록」)
 ```
 2026-11-22 · A-1 · R50-BT frozen encoder (seed0, aug v1) · val mF1 69.41 / mIoU 84.29 · configs/A1/{cell,tissue}_r50bt_frz_scr.yaml · runs/{cell,tissue}_r50bt_frz_scr/best.pt
 2026-11-22 · A-1 · R50-BT full FT re-run ref (seed0, aug v1) · val mF1 66.47 / mIoU 83.15 · configs/A1/{cell,tissue}_r50bt_scr.yaml · runs/{cell,tissue}_r50bt_scr/best.pt
 2026-11-22 · A-1 · R50-MoCoV2 full FT (seed0, aug v1) · val mF1 68.74 / mIoU 80.63 · configs/A1/{cell,tissue}_r50moco_scr.yaml · runs/{cell,tissue}_r50moco_scr/best.pt
 2026-11-22 · A-1 · ViT-S/16 DINO b4-12 full FT (seed0, aug v1) · val mF1 68.42 / mIoU 82.59 · configs/A1/{cell,tissue}_vits16_b4-12_scr.yaml · runs/{cell,tissue}_vits16_b4-12_scr/best.pt
+2026-11-24 · A-1 · R50-BT frozen encoder (seed0, aug v2) · val mF1 69.54 / mIoU 84.35 · configs/A1/aug2/{cell,tissue}_r50bt_frz_aug2_scr.yaml · runs/{cell,tissue}_r50bt_frz_aug2_scr/best.pt
+2026-11-24 · A-1 · R50-MoCoV2 frozen encoder (seed0, aug v2) · val mF1 69.14 / mIoU 82.47 · configs/A1/aug2/{cell,tissue}_r50moco_frz_aug2_scr.yaml · runs/{cell,tissue}_r50moco_frz_aug2_scr/best.pt
 ```

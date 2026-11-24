@@ -51,10 +51,25 @@ Caveat: +1.1 / +2.9 from one seed; confirm with 3 seeds before treating it as th
 6. Post-processing: every cell run picks thr 0.4 / min_distance 9 — the edge of the grid; extend to 11, 13.
 7. A1-4 (per-block linear-probe curve) was not run (time).
 
+### aug v2 (HED stain jitter + random scale 0.8–1.25), 2026-11-24
+- Effect is within seed noise: |Δ| ≤ 0.4 for 6 of 8 paired configs (cell +0.10 / +0.13 / +0.18, tissue +0.06 / +0.38 / −0.18).
+  Two drops: MoCoV2-FT cell −1.56 (BC precision 55.9 → 51.6), R50-BT-FT tissue −0.77.
+- The data-scarcity hypothesis is **not** supported for this kind of aug: v2 does not close the frozen-vs-FT gap
+  (R50-BT cell FT 66.57 vs frozen 69.54; tissue 82.38 vs 84.35). Over-fitting of the encoder under full FT
+  is not cured by more photometric/scale diversity — freezing remains the bigger lever.
+- BC precision does not improve with v2 (it drops slightly in 4/4 cell configs): BC false positives are not a
+  stain-variation problem.
+- New: MoCoV2 frozen (v2 only) — cell 69.14 (BC P 56.8) / tissue 82.47. Cell ≈ R50-BT frozen, tissue −1.9.
+- Recommendation for A-2 unchanged: R50-BT frozen. aug v2 is neutral, so either version is fine; keep v1 for
+  comparability unless seeds ×3 show a consistent v2 gain.
+- Caveat: single seed; the stronger augs (elastic, mixup/cutmix, multi-organ stain normalisation) are untested.
+
 ### Shared-record lines (Notion 「공유 기록」)
 ```
 2026-11-22 · A-1 · R50-BT frozen encoder (seed0, aug v1) · val mF1 69.41 / mIoU 84.29 · configs/A1/{cell,tissue}_r50bt_frz_scr.yaml · runs/{cell,tissue}_r50bt_frz_scr/best.pt
 2026-11-22 · A-1 · R50-BT full FT re-run ref (seed0, aug v1) · val mF1 66.47 / mIoU 83.15 · configs/A1/{cell,tissue}_r50bt_scr.yaml · runs/{cell,tissue}_r50bt_scr/best.pt
 2026-11-22 · A-1 · R50-MoCoV2 full FT (seed0, aug v1) · val mF1 68.74 / mIoU 80.63 · configs/A1/{cell,tissue}_r50moco_scr.yaml · runs/{cell,tissue}_r50moco_scr/best.pt
 2026-11-22 · A-1 · ViT-S/16 DINO b4-12 full FT (seed0, aug v1) · val mF1 68.42 / mIoU 82.59 · configs/A1/{cell,tissue}_vits16_b4-12_scr.yaml · runs/{cell,tissue}_vits16_b4-12_scr/best.pt
+2026-11-24 · A-1 · R50-BT frozen encoder (seed0, aug v2) · val mF1 69.54 / mIoU 84.35 · configs/A1/aug2/{cell,tissue}_r50bt_frz_aug2_scr.yaml · runs/{cell,tissue}_r50bt_frz_aug2_scr/best.pt
+2026-11-24 · A-1 · R50-MoCoV2 frozen encoder (seed0, aug v2) · val mF1 69.14 / mIoU 82.47 · configs/A1/aug2/{cell,tissue}_r50moco_frz_aug2_scr.yaml · runs/{cell,tissue}_r50moco_frz_aug2_scr/best.pt
 ```
