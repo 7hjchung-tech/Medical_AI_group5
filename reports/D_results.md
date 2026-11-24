@@ -155,4 +155,6 @@ TTA 적용 시 미적용 대비 mF1은 +0.83%p, BC precision은 +1.16%p, detecti
 
 지표 정의: class-agnostic detection F1은 TC/BC 라벨을 무시하고 15 px 안에서 점을 매칭해 계산한다. matched class accuracy는 그 매칭된 점 가운데 TC/BC 라벨까지 맞춘 비율이다. FP_BC는 BC로 예측했으나 GT BC와 매칭되지 않은 점 수다.
 
+FP_BC는 baseline 대비 31.1% 줄었고, class-agnostic detection F1은 +0.88%p, matched class accuracy는 +3.27%p였다. 위치 검출 개선보다 분류 정확도의 증가 폭이 더 커서, FP_BC 감소는 TC/BC 분류 개선과 더 일치하는 결과다. 다만 FP_BC에는 위치 불일치와 잘못된 BC 라벨이 함께 포함되므로, 이 지표만으로 감소 원인을 완전히 분해했다고 볼 수는 없다.
+
 모든 epoch 및 후처리 선택은 validation을 사용했고 seed는 0 하나뿐이므로, val 점수는 held-out 성능의 낙관적 추정치다. test split은 사용하지 않았으며 사전 등록된 최종 평가에서만 사용한다. TTA sweep의 최적 min_distance 11은 탐색 범위 하한이므로, 추가 여유가 있다면 9–12 px 구간을 좁혀 확인할 수 있다.
