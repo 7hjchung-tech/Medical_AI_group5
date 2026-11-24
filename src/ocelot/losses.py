@@ -57,8 +57,36 @@ class Combo(nn.Module):
         return sum(w * t(logits, target) for t, w in zip(self.terms, self.weights))
 
 
+class SplitCellLoss(nn.Module):
+    """Objectness focal loss plus TC/BC focal loss on foreground disk pixels only."""
+
+    def __init__(self, gamma=2.0, tc_weight=1.0):
+        super().__init__()
+        self.gamma, self.tc_weight = gamma, tc_weight
+
+    def forward(self, logits, target):
+        obj_logits, cls_logits = logits[:, :1].float(), logits[:, 1:].float()
+        positive = (target > 0).unsqueeze(1)
+        obj_target = positive.float()
+        obj_logp = F.logsigmoid(obj_logits * (2 * obj_target - 1))
+        obj_loss = -((1 - obj_logp.exp()) ** self.gamma) * obj_logp
+        obj_loss = obj_loss.mean()
+        if not positive.any():
+            return obj_loss
+        # Internal labels: 1=TC, 2=BC; class head labels: 0=TC, 1=BC.
+        cls_target = (target - 1).clamp(0, 1)
+        logp = F.log_softmax(cls_logits, 1)
+        logp_t = logp.gather(1, cls_target[:, None])[:, 0]
+        cls_loss = -((1 - logp_t.exp()) ** self.gamma) * logp_t
+        weights = torch.where(target == 1, self.tc_weight, 1.0).float()
+        cls_loss = (cls_loss * weights * positive[:, 0]).sum() / positive.sum().clamp(min=1)
+        return obj_loss + cls_loss
+
+
 def build_loss(cfg_loss):
     name = cfg_loss["name"]
+    if name == "split_cell":
+        return SplitCellLoss(cfg_loss.get("gamma", 2.0), cfg_loss.get("tc_weight", 1.0))
     ign = cfg_loss.get("ignore_index", IGNORE_INDEX)
     if name == "focal":
         return FocalLoss(cfg_loss.get("gamma", 2.0), cfg_loss.get("alpha"), ign)

@@ -1,0 +1,8 @@
+_base_: cell_r50bt.yaml
+exp_name: cell_r50bt_d1_split_s0
+model:
+  cell_head: split          # objectness 1ch + class logits 2ch
+loss:
+  name: split_cell          # class loss is evaluated only on foreground disk pixels
+  gamma: 2.0
+  tc_weight: 1.0

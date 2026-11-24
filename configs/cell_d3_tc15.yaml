@@ -1,0 +1,4 @@
+_base_: cell_d1_split.yaml
+exp_name: cell_r50bt_d3_tc15_s0
+loss:
+  tc_weight: 1.5

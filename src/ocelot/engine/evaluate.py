@@ -29,33 +29,87 @@ def make_loader(cfg, split, ids=None, allow_test=False, batch_size=2, augment=Fa
                       collate_fn=collate, pin_memory=True)
 
 
+def _predict_probs(model, x, task, amp, split_head=False, tta=False):
+    dt = AMP_DTYPES[amp]
+    transforms = [(False, 0)]
+    if tta:
+        transforms = [(flip, k) for flip in (False, True) for k in range(4)]
+    probs = []
+    for flip, k in transforms:
+        z = torch.flip(x, [-1]) if flip else x
+        z = torch.rot90(z, k, (-2, -1))
+        with torch.autocast("cuda", dtype=dt, enabled=dt is not None):
+            logits = model(z)
+        if split_head:
+            obj = torch.sigmoid(logits[:, :1].float())
+            cls = F.softmax(logits[:, 1:].float(), 1)
+            # Keep cell presence and conditional class probabilities separate in the cached map.
+            p = torch.cat([1 - obj, cls], 1)
+        else:
+            p = F.softmax(logits.float(), 1)
+        p = torch.rot90(p, -k, (-2, -1))
+        if flip:
+            p = torch.flip(p, [-1])
+        probs.append(p)
+    return torch.stack(probs).mean(0).half().cpu().numpy()
+
+
 @torch.no_grad()
-def infer(model, loader, task, amp="fp16", device="cuda"):
+def infer(model, loader, task, amp="fp16", device="cuda", cfg=None, tta=False):
     """Yield per-image (meta, probs [C,H,W] float16 numpy, target) where target = points (cell) / mask (tissue)."""
     model.eval()
-    dt = AMP_DTYPES[amp]
+    split_head = bool(cfg and task == "cell" and cfg["model"].get("cell_head") == "split")
     for b in loader:
         x = b[f"{task}_img"].to(device, non_blocking=True)
-        with torch.autocast("cuda", dtype=dt, enabled=dt is not None):
-            logits = model(x)
-        probs = F.softmax(logits.float(), 1).half().cpu().numpy()
+        probs = _predict_probs(model, x, task, amp, split_head, tta)
         for n in range(len(x)):
             tgt = b["cell_points"][n].numpy() if task == "cell" else b["tissue_mask"][n].numpy()
             yield b["meta"][n], probs[n], tgt
 
 
-def cell_metrics(cache, min_distance, threshold_abs, by_organ=False):
+def cell_metrics(cache, min_distance, threshold_abs, by_organ=False, class_thresholds=None,
+                 confidence_mode="class"):
     """cache: list of (meta, probs, gt_points)."""
     total = CellF1()
     organs = collections.defaultdict(CellF1)
     preds = []
     for meta, probs, gt in cache:
-        p = cell_probs_to_points(probs, min_distance, threshold_abs)
+        p = cell_probs_to_points(probs, min_distance, threshold_abs, class_thresholds, confidence_mode)
         preds.append(p)
         total.update(p, gt)
         if by_organ:
             organs[meta["organ"]].update(p, gt)
     res = total.compute()
+    det_tp = det_fp = det_gt = cls_correct = cls_n = 0
+    for _, probs, gt in cache:
+        pred = cell_probs_to_points(probs, min_distance, threshold_abs, class_thresholds, confidence_mode)
+        # Greedy class-agnostic matching for localization; then score labels on matched pairs.
+        if len(pred) and len(gt):
+            dist = np.linalg.norm(pred[:, None, :2] - gt[None, :, :2], axis=2)
+            available = np.ones(len(gt), dtype=bool)
+            # Localization matching is ordered by cell-presence score, independent of class confidence.
+            px = pred[:, 0].astype(int)
+            py = pred[:, 1].astype(int)
+            det_conf = 1.0 - probs[0, py, px]
+            order = np.argsort(-det_conf.astype(np.float32))
+            for pi in order:
+                candidates = np.flatnonzero((dist[pi] <= 15) & available)
+                if len(candidates):
+                    gi = candidates[np.argmin(dist[pi, candidates])]
+                    available[gi] = False
+                    det_tp += 1
+                    cls_n += 1
+                    cls_correct += int(pred[pi, 2] == gt[gi, 2])
+                else:
+                    det_fp += 1
+        else:
+            det_fp += len(pred)
+        det_gt += len(gt)
+    precision = det_tp / (det_tp + det_fp + 1e-7)
+    recall = det_tp / (det_gt + 1e-7)
+    res.update({"detection_precision": precision, "detection_recall": recall,
+                "detection_f1": 2 * precision * recall / (precision + recall + 1e-7),
+                "matched_class_accuracy": cls_correct / max(cls_n, 1), "matched_class_count": cls_n})
     if by_organ:
         res["by_organ"] = {o: m.compute() for o, m in sorted(organs.items())}
     return res, preds
@@ -83,8 +137,10 @@ def evaluate(model, loader, cfg, device="cuda"):
     amp = cfg["train"].get("amp", "fp16")
     if task == "cell":
         m = CellF1()
-        for _, probs, gt in infer(model, loader, task, amp, device):
-            m.update(cell_probs_to_points(probs, cfg["eval"]["min_distance"], cfg["eval"]["threshold_abs"]), gt)
+        for _, probs, gt in infer(model, loader, task, amp, device, cfg):
+            mode = "objectness" if cfg["model"].get("cell_head") == "split" else "class"
+            m.update(cell_probs_to_points(probs, cfg["eval"]["min_distance"], cfg["eval"]["threshold_abs"],
+                                          cfg["eval"].get("class_thresholds"), mode), gt)
         return m.compute()
     m = TissueIoU()
     for _, probs, gt in infer(model, loader, task, amp, device):
@@ -174,6 +230,7 @@ def main():
     ap.add_argument("--allow-test", action="store_true")
     ap.add_argument("--sweep", action="store_true", help="cell: tune threshold_abs × min_distance on val")
     ap.add_argument("--figures", type=int, default=3, help="n best + n worst examples (0 = none)")
+    ap.add_argument("--tta", action="store_true", help="average predictions over flips and 90-degree rotations")
     args = ap.parse_args()
     if args.split == "test" and not args.allow_test:
         raise SystemExit("Test evaluation is locked. Use --allow-test only for the final evaluation.")
@@ -190,31 +247,41 @@ def main():
     print(f"loaded {args.ckpt or run / 'best.pt'} (epoch {ck.get('epoch')})")
     loader = make_loader(cfg, args.split, allow_test=args.allow_test)
     task = cfg["task"]
-    cache = list(infer(model, loader, task, cfg["train"].get("amp", "fp16")))
-    result = {"exp": cfg["exp_name"], "split": args.split, "epoch": ck.get("epoch")}
+    cache = list(infer(model, loader, task, cfg["train"].get("amp", "fp16"), cfg=cfg, tta=args.tta))
+    result = {"exp": cfg["exp_name"], "split": args.split, "epoch": ck.get("epoch"), "tta": args.tta}
 
     if task == "cell":
         md, th = cfg["eval"]["min_distance"], cfg["eval"]["threshold_abs"]
+        class_th = cfg["eval"].get("class_thresholds")
+        confidence_mode = "objectness" if cfg["model"].get("cell_head") == "split" else "class"
         best_pp_path = run / "postprocess.json"
         if args.sweep:
             rows = []
-            for t in cfg["eval"]["sweep_thresholds"]:
-                for d in cfg["eval"]["sweep_min_distances"]:
-                    r, _ = cell_metrics(cache, d, t)
-                    rows.append({"threshold_abs": t, "min_distance": d, **{k: r[k] for k in
-                                 ("mf1", "f1_tc", "f1_bc", "precision_tc", "recall_tc", "precision_bc", "recall_bc")}})
-                    print(f"th={t} md={d}: mF1={r['mf1']:.4f}")
+            class_candidates = cfg["eval"].get("sweep_class_thresholds", [class_th]) if class_th is None else [class_th]
+            for cth in class_candidates:
+                for t in cfg["eval"]["sweep_thresholds"]:
+                    for d in cfg["eval"]["sweep_min_distances"]:
+                        r, _ = cell_metrics(cache, d, t, class_thresholds=cth,
+                                            confidence_mode=confidence_mode)
+                        rows.append({"threshold_abs": t, "min_distance": d, "class_thresholds": json.dumps(cth), **{k: r[k] for k in
+                                     ("mf1", "f1_tc", "f1_bc", "precision_tc", "recall_tc", "precision_bc", "recall_bc",
+                                      "detection_f1", "matched_class_accuracy")}})
+                        print(f"th={t} md={d} classes={cth}: mF1={r['mf1']:.4f} BC-P={r['precision_bc']:.4f}")
             import pandas as pd
             pd.DataFrame(rows).to_csv(out / "sweep.csv", index=False)
             best = max(rows, key=lambda r: r["mf1"])
             md, th = best["min_distance"], best["threshold_abs"]
-            best_pp_path.write_text(json.dumps({"min_distance": md, "threshold_abs": th, "tuned_on": "val"}, indent=1))
+            class_th = json.loads(best["class_thresholds"])
+            best_pp_path.write_text(json.dumps({"min_distance": md, "threshold_abs": th,
+                                               "class_thresholds": class_th, "tuned_on": "val"}, indent=1))
             print(f"best post-process: min_distance={md} threshold_abs={th} (saved {best_pp_path})")
         elif best_pp_path.exists():
             pp = json.loads(best_pp_path.read_text())
             md, th = pp["min_distance"], pp["threshold_abs"]
-        res, preds = cell_metrics(cache, md, th, by_organ=True)
-        result.update({"min_distance": md, "threshold_abs": th, **res})
+            class_th = pp.get("class_thresholds", class_th)
+        res, preds = cell_metrics(cache, md, th, by_organ=True, class_thresholds=class_th,
+                                  confidence_mode=confidence_mode)
+        result.update({"min_distance": md, "threshold_abs": th, "class_thresholds": class_th, **res})
         # per-image score for picking examples
         per_img = []
         for (meta, _, gt), p in zip(cache, preds):

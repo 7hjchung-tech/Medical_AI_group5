@@ -60,14 +60,21 @@ class Decoder(nn.Module):
 
 
 class DeepLabV3Plus(nn.Module):
-    def __init__(self, backbone, num_classes, aspp_dilations=(6, 12, 18), aspp_dropout=0.1, extra_channels=0):
+    def __init__(self, backbone, num_classes, aspp_dilations=(6, 12, 18), aspp_dropout=0.1, extra_channels=0,
+                 cell_head="softmax"):
         super().__init__()
         self.encoder = backbone
         self.aspp = ASPP(backbone.high_channels, 256, tuple(aspp_dilations), aspp_dropout)
         # Phase-2 fusion hook: features concatenated right after ASPP (e.g. 32ch tissue context -> 288ch)
         self.extra_channels = extra_channels
         self.decoder = Decoder(backbone.low_channels, 256 + extra_channels)
-        self.head = nn.Conv2d(256, num_classes, 1)
+        self.cell_head = cell_head
+        if cell_head == "split":
+            # Channel 0 predicts cell presence; channels 1:3 classify TC vs BC.
+            self.objectness_head = nn.Conv2d(256, 1, 1)
+            self.class_head = nn.Conv2d(256, 2, 1)
+        else:
+            self.head = nn.Conv2d(256, num_classes, 1)
 
     def forward_features(self, x, extra=None):
         feats = self.encoder(x)
@@ -82,7 +89,11 @@ class DeepLabV3Plus(nn.Module):
         elif extra is not None:
             raise ValueError("extra features given but extra_channels == 0")
         dec = self.decoder(fused, feats["low"])
-        logits = F.interpolate(self.head(dec), size=x.shape[-2:], mode="bilinear", align_corners=False)
+        if self.cell_head == "split":
+            logits = torch.cat([self.objectness_head(dec), self.class_head(dec)], 1)
+        else:
+            logits = self.head(dec)
+        logits = F.interpolate(logits, size=x.shape[-2:], mode="bilinear", align_corners=False)
         return {"low": feats["low"], "high": feats["high"], "aspp": aspp, "fused": fused, "decoder": dec,
                 "logits": logits}
 
