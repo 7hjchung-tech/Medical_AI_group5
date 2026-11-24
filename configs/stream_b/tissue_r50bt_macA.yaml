@@ -1,0 +1,6 @@
+# Stream B-3 Macenko normalization, reference A (scripts/stain_normalize.py --ref <id> --out data/macenko_refA). Only this differs from baseline v1 (tissue_r50bt).
+_base_: ../tissue_r50bt.yaml
+exp_name: tissue_r50bt_macA_s0
+data:
+  image_root: data/macenko_refA
+  norm: image_root

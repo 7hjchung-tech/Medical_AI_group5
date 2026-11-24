@@ -1,0 +1,7 @@
+# Stream B-2 RandStainNA (LAB) instead of color jitter; needs configs/stain/randstainna_train.yaml from scripts/stain_stats.py. Only this differs from baseline v1 (tissue_r50bt).
+_base_: ../tissue_r50bt.yaml
+exp_name: tissue_r50bt_randstainna_s0
+data:
+  aug:
+    color_jitter: {p: 0.0}
+    randstainna: {p: 0.8, std_scale: 1.0}

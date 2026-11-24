@@ -1,0 +1,7 @@
+# Stream B-2 HED jitter (light) instead of color jitter. Only this differs from baseline v1 (cell_r50bt).
+_base_: ../cell_r50bt.yaml
+exp_name: cell_r50bt_hed_s0
+data:
+  aug:
+    color_jitter: {p: 0.0}
+    hed: {p: 0.8, sigma: 0.05, bias: 0.01}

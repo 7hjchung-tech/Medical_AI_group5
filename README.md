@@ -53,12 +53,44 @@ python -m ocelot.engine.train --config configs/cell_r50bt.yaml [--resume] [--opt
 python -m ocelot.engine.evaluate --config configs/cell_r50bt.yaml --sweep --figures 3   # cell: 후처리 sweep (val)
 python -m ocelot.engine.evaluate --config configs/tissue_r50bt.yaml --figures 3
 python scripts/make_report.py                     # → reports/baseline_results.md
+python -m ocelot.engine.evaluate --config configs/cell_r50bt.yaml --diagnostics --figures 0  # B-0: FP_BC 분해·장기별·CA 경계 거리 구간별 → runs/<exp>/eval_val/diagnostics.{json,md}
 
 tensorboard --logdir runs
 python -m pytest tests -q                         # 68 tests
 ```
 
 **Test split(126쌍)은 학습/튜닝/평가에 쓰지 않는다.** `--allow-test` 없이는 로더와 평가 CLI가 거부한다.
+
+## Stream B — 염색·Augmentation + 공통 평가 도구
+
+```bash
+export PYTHONPATH=src
+# B-0 공통 평가 도구 (모든 Stream): FP_BC 분해, 장기별, CA 경계 거리 구간별 F1, class-agnostic 검출 F1 / 분류 정확도
+python -m ocelot.engine.evaluate --config configs/cell_r50bt.yaml --diagnostics --figures 0   # → runs/<exp>/eval_val/diagnostics.{json,md}
+
+# B-1 장기별 HED/LAB 색 통계 (train+val, test는 읽지 않음) → reports/stain_stats.{md,csv}, figures/stain_hed_by_organ.png,
+#     configs/stain/randstainna_train.yaml (RandStainNA 통계, train만), Macenko 기준 이미지 후보
+python scripts/stain_stats.py
+python scripts/preview_stain_aug.py            # 학습 전 augmentation 눈으로 확인 → reports/figures/stain_aug_preview.jpg
+
+# B-3 Macenko 정규화 사본 (train·val; 최종 test 평가 때만 --splits test --include-test)
+python scripts/stain_normalize.py --ref <train id> --out data/macenko_refA
+
+# B-2/B-3 screening 전체 + 즉시 공유 판정표 (reports/stream_b_results.md)
+REF_A=<id> REF_B=<id> SCREEN="train.epochs_stage2=45" BASELINE_SCREEN=1 nohup bash scripts/run_stream_b.sh > runs/stream_b.log 2>&1 &
+python scripts/compare_stream_b.py [--baseline-tag screen]
+```
+
+변형 config: `configs/stream_b/{cell,tissue}_r50bt_<variant>.yaml`, baseline v1과 한 가지만 다름.
+
+| variant | 내용 |
+|---|---|
+| cj0 / cjstrong | color jitter 없음 / 강 (b·c·s 0.35, hue 0.08) |
+| hed / hedstrong | color jitter 대신 HED jitter (σ 0.05, bias 0.01 / σ 0.2, bias 0.03) |
+| randstainna | color jitter 대신 RandStainNA (LAB, train 통계) |
+| macA / macB | Macenko 정규화 사본(`data.image_root`), 기준 이미지 2개 비교. color jitter는 baseline 그대로 |
+
+모두 기본값은 꺼져 있어 baseline v1 결과는 바뀌지 않는다 (`data.aug.hed.p = 0`, `data.aug.randstainna.p = 0`, `data.image_root = null`).
 
 ## Repo 구조
 
@@ -68,6 +100,7 @@ src/ocelot/
   data/labels.py        클래스 매핑 (유일한 정의 위치)
   data/dataset.py       OcelotDataset(split, task="cell"|"tissue"|"pair")
   data/transforms.py    flip/rot90 (점·mask·offset 동시 변환), random crop, color aug, 정규화
+  data/stain.py         HED jitter, RandStainNA, Macenko (Stream B)
   models/backbones.py   Backbone 인터페이스, LunitResNet50, ImageNetResNet50 (OS16), ViTSmall(자리만)
   models/deeplabv3plus.py  ASPP / Decoder / Head + extra_channels fusion hook
   models/build.py       config → model
@@ -75,6 +108,7 @@ src/ocelot/
   postprocess.py        cell 확률맵 → 점 (peak_local_max)
   metrics/cell_f1.py    OCELOT 공식 평가와 동일한 F1 (공식 코드와 비교 테스트)
   metrics/tissue_miou.py  UNK 제외 mIoU
+  metrics/diagnostics.py  B-0: FP/FN 원인 분해, 장기별·CA 경계 거리 구간별 지표
   engine/train.py       2-stage fine-tuning, AMP, resume, best/last 저장
   engine/evaluate.py    val 평가, 후처리 sweep, 장기별 지표, 정성 그림
   utils/                config 로드, seed, checkpoint, git hash

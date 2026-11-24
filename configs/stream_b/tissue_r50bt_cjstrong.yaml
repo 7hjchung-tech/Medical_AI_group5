@@ -1,0 +1,6 @@
+# Stream B-2 strong color jitter. Only this differs from baseline v1 (tissue_r50bt).
+_base_: ../tissue_r50bt.yaml
+exp_name: tissue_r50bt_cjstrong_s0
+data:
+  aug:
+    color_jitter: {p: 0.8, brightness: 0.35, contrast: 0.35, saturation: 0.35, hue: 0.08}

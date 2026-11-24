@@ -2,6 +2,7 @@
 seed: 0
 data:
   root: data/ocelot2023_v1.0.1/ocelot2023_v1.0.1   # the zip extracts into a nested dir
+  image_root: null          # Stream B-3: stain-normalized image copy (scripts/stain_normalize.py); null = root
   crop_size: 512            # train random crop; val uses full 1024
   cell_disk_radius: 7       # px @0.2 MPP (1.4 um), OCELOT paper
   num_workers: 6
@@ -20,6 +21,9 @@ data:
     color_jitter: {p: 0.8, brightness: 0.2, contrast: 0.2, saturation: 0.2, hue: 0.02}
     blur: {p: 0.1, sigma: [0.1, 1.0]}
     noise: {p: 0.1, std: 0.02}
+    # Stream B-2 (off in baseline v1). Applied on uint8 RGB after geometry/crop, before color_jitter.
+    hed: {p: 0.0, sigma: 0.05, bias: 0.01}            # Tellez HED jitter (bias in skimage HED units)
+    randstainna: {p: 0.0, std_scale: 1.0, stats_file: configs/stain/randstainna_train.yaml}
 
 model:
   arch: deeplabv3plus
