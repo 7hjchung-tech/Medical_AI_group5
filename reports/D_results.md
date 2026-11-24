@@ -96,4 +96,13 @@ PYTHONPATH=src python -m ocelot.engine.evaluate --config configs/cell_d4_softmax
   --ckpt runs/cell_r50bt_d3_base_tc15_s0/best.pt --sweep --tta --figures 0
 ```
 
+**D-4 sweep 결과**
+
+| 모델 | TTA | threshold | min_distance | TC / BC cutoff | TC F1 | BC F1 | **mF1** | BC P / R | detection F1 | matched class accuracy |
+|---|---|---:|---:|---|---:|---:|---:|---:|---:|---:|
+| D-3 weight 1.5, radius 9 | off | 0.4 | 12 | 0.3 / 0.4 | 75.10 | 62.20 | 68.65 | 56.04 / 69.87 | 82.04 | 85.75 |
+| D-3 weight 1.5, radius 9 | on | 0.4 | 11 | 0.3 / 0.4 | 76.36 | 62.60 | **69.48** | 57.21 / 69.12 | 82.82 | 86.13 |
+
+TTA 적용 시 미적용 대비 mF1은 +0.83%p, BC precision은 +1.16%p, detection F1은 +0.79%p, matched classification accuracy는 +0.38%p였다. BC recall은 −0.76%p였다. 두 설정 모두 TC/BC cutoff는 0.3 / 0.4였고, TTA 결과의 최적 min_distance는 탐색 범위 하한인 11이다.
+
 최종 보고에는 class-aware mF1, class-agnostic detection precision/recall/F1, matched-cell classification accuracy, TC/BC별 precision·recall을 함께 기록한다. BC precision과 FP_BC 변화를 중심으로 본다. 후처리 선택은 val에서만 하고 test split은 사전 등록된 최종 평가에만 사용한다.
