@@ -60,3 +60,15 @@ Brandwein-Gensler et al. 2005 / Galon et al. 2006, Chen & Mellman 2017 / Liebig 
 - 경계 바로 밖의 TC는 46%가 BC로 혼동됩니다. budding이나 EMT 세포가 이 구역에 있다는 이론(②③)과 맞습니다.
 - CA 안의 BC 예측은 26–32%만 맞습니다. BC 오검출의 대부분이 CA 안쪽의 TC입니다.
 - 경계 ±50 µm 구역에 TC 12,780개와 BC 3,131개가 몰려 있어, 맥락 정보가 가장 필요한 곳입니다.
+
+## aug v2에서 먼저 돌린 결과 (중단, 참고용)
+Stream B 결정(aug 기본값 유지 = aug v1)에 따라 11/25 11:00에 aug v2 queue를 멈추고 aug v1로 다시 돌립니다.
+멈추기 전에 끝난 run (seed 0, val, 같은 aug v2 기준 `cell_r50bt_frz_aug2_scr` 69.54):
+
+| exp | mF1 | Δ | F1 TC | F1 BC | BC precision |
+|---|---|---|---|---|---|
+| ctxp (p_ca) | 70.91 | +1.37 | 77.51 | 64.30 | 55.41 |
+| ctxall (7채널) | 71.00 | +1.46 | 77.78 | 64.23 | 55.03 |
+| ctxallorg_gt (오라클) | 73.33 | +3.79 | 79.50 | 67.15 | 57.56 |
+
+out-of-fold CA 지도의 품질은 train mIoU 87.5, val 84.4였습니다. train 쪽이 3점 높지만, 자기 학습 이미지를 예측했을 때보다는 차이가 훨씬 작습니다.

@@ -1,0 +1,5 @@
+_base_: cell_r50bt_frz_ctxallorg_s0.yaml
+exp_name: cell_r50bt_frz_ctxallorg_gt_s0
+# ORACLE upper bound: context from GT tissue masks (train and val). Not a deployable model.
+data:
+  ctx: {dir: data/ctx/gt}

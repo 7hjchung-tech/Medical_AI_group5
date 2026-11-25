@@ -1,0 +1,5 @@
+_base_: cell_r50bt_frz_ctxall_s0.yaml
+exp_name: cell_r50bt_frz_ctxallorg_s0
+# all spatial channels + organ embedding (organ-specific invasion patterns)
+model:
+  ctx_film: {organ: true, organ_dropout: 0.3}

@@ -1,0 +1,5 @@
+_base_: cell_r50bt_frz_ctxallorg_s0.yaml
+exp_name: cell_r50bt_frz_ctxallorgdec_s0
+# FiLM at ASPP and decoder (stride 4)
+model:
+  ctx_film: {at: [aspp, decoder]}

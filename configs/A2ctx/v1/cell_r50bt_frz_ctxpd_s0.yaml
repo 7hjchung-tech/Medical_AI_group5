@@ -1,0 +1,5 @@
+_base_: cell_r50bt_frz_ctxall_s0.yaml
+exp_name: cell_r50bt_frz_ctxpd_s0
+# + signed distance (budding / EMT front / immune margin)
+data:
+  ctx: {channels: [0, 1]}
