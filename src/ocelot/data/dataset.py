@@ -21,6 +21,7 @@ from PIL import Image
 from torch.utils.data import Dataset
 
 from ocelot.data import labels as L
+from ocelot.data import stain as ST
 from ocelot.data import transforms as TR
 from ocelot.utils import resolve
 
@@ -39,6 +40,9 @@ def read_cell_csv(path):
 
 def norm_stats(cfg_data, kind):
     name = cfg_data.get("norm", "train")
+    if name == "image_root":  # Stream B-3: train mean/std of the normalized copy, written by stain_normalize.py
+        s = json.loads((resolve(cfg_data["image_root"]) / "macenko.json").read_text())[f"train_{kind}_norm_stats"]
+        return s["mean"], s["std"]
     key = f"train_{kind}" if name == "train" else name
     s = cfg_data["norm_stats"][key]
     return s["mean"], s["std"]
@@ -52,6 +56,9 @@ class OcelotDataset(Dataset):
                                "final, pre-registered evaluation.")
         self.split, self.task, self.cfg, self.augment = split, task, cfg_data, augment
         self.root = resolve(cfg_data["root"])
+        # Stream B-3: images may be read from a stain-normalized copy (scripts/stain_normalize.py);
+        # annotations and metadata always come from `root`.
+        self.img_root = resolve(cfg_data["image_root"]) if cfg_data.get("image_root") else self.root
         meta = json.loads((self.root / "metadata.json").read_text())["sample_pairs"]
         all_ids = sorted(p.stem for p in (self.root / f"images/{split}/cell").glob("*.jpg"))
         self.ids = list(ids) if ids is not None else all_ids
@@ -59,6 +66,8 @@ class OcelotDataset(Dataset):
         self.radius = cfg_data["cell_disk_radius"]
         self.crop = cfg_data.get("crop_size") if augment and task != "pair" else None
         self.color = TR.ColorAug(cfg_data.get("aug", {})) if augment else None
+        stain = {k: ST.StainAug(cfg_data.get("aug", {}), k) for k in ("cell", "tissue")} if augment else {}
+        self.stain = {k: v for k, v in stain.items() if v.enabled}   # Stream B-2 (HED / RandStainNA)
         self.norm = {k: norm_stats(cfg_data, k) for k in ("cell", "tissue")}
         # A-2 ctx: precomputed tissue-context maps of the cell FoV (scripts/make_tissue_ctx.py), cell task only
         ctx = cfg_data.get("ctx") or {}
@@ -86,9 +95,11 @@ class OcelotDataset(Dataset):
         return len(self.ids)
 
     def _img(self, kind, i):
-        return np.array(Image.open(self.root / f"images/{self.split}/{kind}/{i}.jpg").convert("RGB"))
+        return np.array(Image.open(self.img_root / f"images/{self.split}/{kind}/{i}.jpg").convert("RGB"))
 
     def _finish_img(self, img, kind, rng):
+        if kind in self.stain:          # on uint8 RGB, after geometry + crop (cheaper on the 512 crop)
+            img = self.stain[kind](img, rng)
         x = TR.to_tensor(img)
         if self.color is not None:
             x = self.color(x, rng)

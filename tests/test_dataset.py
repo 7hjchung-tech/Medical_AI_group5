@@ -127,7 +127,7 @@ def test_pair_mode_alignment():
 
 
 # ------------------------------------------------------------------ aug v2 (A-1)
-AUG_V2 = {"hed": {"p": 1.0, "alpha": 0.2, "beta": 0.05}, "scale": {"p": 1.0, "range": [0.8, 1.25]}}
+AUG_V2 = {"hed_od": {"p": 1.0, "alpha": 0.2, "beta": 0.05}, "scale": {"p": 1.0, "range": [0.8, 1.25]}}
 
 
 def test_hed_jitter_identity_and_effect():
@@ -176,7 +176,7 @@ def test_aug_v2_dataset(task):
 def test_aug_v1_samples_unchanged_by_v2_code():
     """No scale/hed config -> identical samples for the same seed (v1 runs stay reproducible)."""
     cfg1 = CFG["data"]
-    cfg_off = dict(cfg1, aug=dict(cfg1["aug"], hed={"p": 0.0}))  # hed present but off: must not draw from rng
+    cfg_off = dict(cfg1, aug=dict(cfg1["aug"], hed_od={"p": 0.0}))  # hed_od present but off: must not draw from rng
     a = OcelotDataset("train", "cell", cfg1, augment=True, ids=["001"])
     b = OcelotDataset("train", "cell", cfg_off, augment=True, ids=["001"])
     torch.manual_seed(3)

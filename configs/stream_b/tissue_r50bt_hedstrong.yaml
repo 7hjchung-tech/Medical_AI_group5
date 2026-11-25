@@ -1,0 +1,7 @@
+# Stream B-2 HED jitter (strong) instead of color jitter. Only this differs from baseline v1 (tissue_r50bt).
+_base_: ../tissue_r50bt.yaml
+exp_name: tissue_r50bt_hedstrong_s0
+data:
+  aug:
+    color_jitter: {p: 0.0}
+    hed: {p: 0.8, sigma: 0.2, bias: 0.03}

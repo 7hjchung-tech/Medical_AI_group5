@@ -127,7 +127,9 @@ class ColorAug:
     blur, noise."""
 
     def __init__(self, aug_cfg):
-        hed = aug_cfg.get("hed") or {}
+        # aug v2 HED stain jitter in optical-density space. Key `hed_od` (not `hed`): `aug.hed` is Stream B's
+        # HED jitter (data/stain.py, uint8, sigma/bias), which is a separate implementation.
+        hed = aug_cfg.get("hed_od") or {}
         self.hed_p, self.hed_a, self.hed_b = hed.get("p", 0.0), hed.get("alpha", 0.0), hed.get("beta", 0.0)
         cj = aug_cfg.get("color_jitter") or {}
         self.cj_p = cj.get("p", 0.0)
