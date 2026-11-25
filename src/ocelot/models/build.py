@@ -13,4 +13,13 @@ def build_model(cfg, pretrained=True):
         aspp_dilations=m.get("aspp_dilations", (6, 12, 18)),
         aspp_dropout=m.get("aspp_dropout", 0.1),
         extra_channels=m.get("extra_channels", 0),
+        ctx_film=_ctx_film_cfg(cfg),
     )
+
+
+def _ctx_film_cfg(cfg):
+    """model.ctx_film + in_channels from data.ctx.channels (the one place the context channels are listed)."""
+    cf = dict(cfg["model"].get("ctx_film") or {})
+    if cf.get("enabled"):
+        cf["in_channels"] = len(cfg["data"]["ctx"]["channels"])
+    return cf

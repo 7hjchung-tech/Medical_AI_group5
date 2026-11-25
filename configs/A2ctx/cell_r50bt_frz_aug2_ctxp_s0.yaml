@@ -1,0 +1,5 @@
+_base_: cell_r50bt_frz_aug2_ctxall_s0.yaml
+exp_name: cell_r50bt_frz_aug2_ctxp_s0
+# p_ca only (= what pred-map concat gets)
+data:
+  ctx: {channels: [0]}

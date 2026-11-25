@@ -1,0 +1,5 @@
+# A-2 ctx: tissue fold model 4/5 (organ-stratified, seed 0) -> out-of-fold CA predictions for train fold 4
+_base_: ../A1/aug2/tissue_r50bt_frz_aug2_scr.yaml
+exp_name: tissue_r50bt_frz_aug2_f4
+train:
+  fold: {k: 5, i: 4, seed: 0}

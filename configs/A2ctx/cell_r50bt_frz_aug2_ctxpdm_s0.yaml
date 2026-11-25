@@ -1,0 +1,5 @@
+_base_: cell_r50bt_frz_aug2_ctxall_s0.yaml
+exp_name: cell_r50bt_frz_aug2_ctxpdm_s0
+# + multi-scale CA density (collective invasion, WPOI)
+data:
+  ctx: {channels: [0, 1, 2, 3, 4]}

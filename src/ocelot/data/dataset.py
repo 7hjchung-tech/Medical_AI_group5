@@ -60,6 +60,27 @@ class OcelotDataset(Dataset):
         self.crop = cfg_data.get("crop_size") if augment and task != "pair" else None
         self.color = TR.ColorAug(cfg_data.get("aug", {})) if augment else None
         self.norm = {k: norm_stats(cfg_data, k) for k in ("cell", "tissue")}
+        # A-2 ctx: precomputed tissue-context maps of the cell FoV (scripts/make_tissue_ctx.py), cell task only
+        ctx = cfg_data.get("ctx") or {}
+        self.ctx_dir = resolve(ctx["dir"]) / split if ctx.get("dir") and task == "cell" else None
+        self.ctx_ch = list(ctx.get("channels") or [])
+
+    def _ctx(self, i, g, x0, y0, c, s):
+        """Context [C, 256, 256] (= cell image / 4) -> same geometry / crop / zoom as the cell image -> [C, out/4]²."""
+        import torch.nn.functional as F
+        a = np.load(self.ctx_dir / f"{i}.npy")[self.ctx_ch].astype(np.float32)          # [C, 256, 256]
+        a = TR.geom_array(a.transpose(1, 2, 0), g)                                       # flips / rot90 (HWC)
+        t = torch.from_numpy(np.ascontiguousarray(a.transpose(2, 0, 1)))[None]
+        if c == 4 * t.shape[-1] and s == 1.0:                                            # full image (val)
+            return t[0]
+        # = upsample ×4 to 1024² then crop, but only for a window around the crop (1 px margin -> identical values)
+        n = t.shape[-1]
+        lx, ly = max(x0 // 4 - 1, 0), max(y0 // 4 - 1, 0)
+        hx, hy = min(-(-(x0 + c) // 4) + 1, n), min(-(-(y0 + c) // 4) + 1, n)
+        t = F.interpolate(t[..., ly:hy, lx:hx], scale_factor=4, mode="bilinear", align_corners=False)
+        t = t[..., y0 - 4 * ly:y0 - 4 * ly + c, x0 - 4 * lx:x0 - 4 * lx + c]
+        out = self.crop if s != 1.0 else c
+        return F.interpolate(t, size=(out // 4, out // 4), mode="area")[0]
 
     def __len__(self):
         return len(self.ids)
@@ -95,6 +116,8 @@ class OcelotDataset(Dataset):
                 x0, y0, c = TR.random_crop_box(rng, size, self.crop)
             img = img[y0:y0 + c, x0:x0 + c]
             pts = TR.crop_points(pts, x0, y0, c)
+            if self.ctx_dir is not None:
+                out["cell_ctx"] = self._ctx(i, g, x0, y0, c, s)
             if s != 1.0:  # resize the source box to the crop size; the disk radius stays fixed (7 px)
                 img, pts, c = TR.resize_array(img, self.crop, False), TR.scale_points(pts, c, self.crop), self.crop
             out["cell_img"] = self._finish_img(img, "cell", rng)

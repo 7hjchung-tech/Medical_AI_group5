@@ -21,6 +21,7 @@ from ocelot.data.dataset import OcelotDataset, collate
 from ocelot.engine.evaluate import AMP_DTYPES, evaluate, make_loader
 from ocelot.losses import build_loss
 from ocelot.models.build import build_model
+from ocelot.models.ctx_film import model_kwargs
 from ocelot.utils import git_hash, load_config, resolve, save_checkpoint, seed_everything
 
 
@@ -111,6 +112,10 @@ def main(argv=None):
     if tc.get("subset"):
         train_ids = sorted(p.stem for p in (resolve(cfg["data"]["root"]) / "images/train/cell").glob("*.jpg"))
         train_ids = train_ids[: tc["subset"]]
+    if tc.get("fold"):  # A-2 ctx: fold model for out-of-fold tissue predictions ({k, i, seed})
+        from ocelot.data.folds import fold_train_ids
+        fd = tc["fold"]
+        train_ids = fold_train_ids(resolve(cfg["data"]["root"]), fd["k"], fd["i"], fd.get("seed", 0))
     augment = tc.get("augment", True)
     train_ds = OcelotDataset("train", task, cfg["data"], augment=augment, ids=train_ids)
     g = torch.Generator()
@@ -172,7 +177,7 @@ def main(argv=None):
             x = b[f"{task}_img"].to(dev, non_blocking=True)
             y = b[f"{task}_mask"].to(dev, non_blocking=True)
             with torch.autocast("cuda", dtype=amp_dt, enabled=amp_dt is not None):
-                logits = model(x)
+                logits = model(x, **model_kwargs(model, b, dev, train=True, cfg=cfg))
             loss = loss_fn(logits.float(), y)
             if not torch.isfinite(loss):
                 log.info(f"non-finite loss at epoch {epoch} it {it}: {loss.item()} — skipping batch")

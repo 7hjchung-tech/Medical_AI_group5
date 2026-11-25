@@ -1,0 +1,62 @@
+# A-2 ctx: 임상 이론 기반 tissue-context FiLM (cell 모델)
+
+질문: tissue 예측에서 계산한 "이 위치가 종양 구조의 어디인가" 정보를 cell 모델에 공간 FiLM으로 넣으면 TC/BC 구분이 좋아지는가?
+
+## 배경 (A-2 결과에서)
+- 장기 FiLM(`origin/a-2`, reports/A2_film_results.md)은 기준 미달: seed 3개 평균 +0.28이고, 모델이 장기 정보를 쓰지 않았습니다.
+- 같은 보고서의 정답 기반 정보량 비교: TC/BC 정확도가 정보 없음 75.2%, 장기 76.2%, **CA 경계 거리 구간 90.1%**였습니다. 경계 거리를 알면 장기는 추가로 0.05%p만 보탭니다.
+- 그래서 조건을 장기(이미지당 라벨 1개)에서 **공간 지도(픽셀마다 tissue 맥락)**로 바꿉니다.
+
+## 이론 → 조건 채널 (`src/ocelot/data/tissue_ctx.py`)
+
+| ch | 이름 | 계산 (tissue 1024² 전체에서 계산 후 cell FoV 256² crop) | 근거 이론 |
+|---|---|---|---|
+| 0 | p_ca | CA 확률 | 기본 |
+| 1 | sdist | CA 경계까지 부호 있는 거리 (안 +, 밖 −), µm/100, ±250 µm에서 clip | ② tumor budding, ③ 침윤 선단 EMT, ⑤ 면역세포 띠 (invasive margin) |
+| 2–4 | dens25/100/250 | p_ca를 σ 25 / 100 / 250 µm Gaussian으로 흐린 값 | ① collective invasion, ④ WPOI |
+| 5 | frag_pa | 국소 창(σ 100 µm) 안의 CA 둘레/면적 × 25 µm, [0, 4] | ④ WPOI 1–2형(밀고 나감) vs 4–5형(침윤성) |
+| 6 | frag_cc | log(1 + σ 100 µm 창 안의 CA 연결 성분 수) | ④ WPOI 4–5형(작은 섬, 위성 병변) |
+| – | organ | 장기 embedding (6개 + 모름), organ dropout 0.3 | ④ 장기별 침윤 양상, PNI |
+
+참고문헌: Friedl & Wolf 2003, Friedl et al. 2012 / Lugli et al. 2017 (ITBCC) / Brabletz et al. 2005 /
+Brandwein-Gensler et al. 2005 / Galon et al. 2006, Chen & Mellman 2017 / Liebig et al. 2009.
+
+## 모델 (`src/ocelot/models/ctx_film.py`)
+- ctx [B, C, H/4, W/4] → conv3×3–GELU ×2 (64 ch) → (+ organ embedding) → 위치별 conv head → γ, β (256 ch).
+- `F' = F · (1 + tanh γ) + β`. head를 0으로 초기화하므로 시작 시 baseline과 출력이 같습니다(테스트로 확인).
+- 적용 위치는 ASPP 출력(stride 16, A-2 장기 FiLM과 같은 자리)이고, 선택으로 decoder 출력(stride 4)에도 적용합니다.
+- 인코더 뒤 구조(ASPP, decoder, head)는 baseline과 같습니다. FiLM 모듈은 decoder 학습률로 학습합니다.
+
+## train/val 맥락이 같은 분포가 되게 (out-of-fold)
+- tissue 모델이 자기 학습 이미지를 예측하면 거의 정답에 가까워서, train에서만 맥락이 지나치게 정확해집니다.
+- train은 tissue fold 모델 5개(장기 층화, seed 0, 각 320장 학습)가 **보지 않은** fold를 예측한 값을 씁니다.
+- val은 train 400장 전체로 학습한 tissue 모델(`tissue_r50bt_frz_aug2_scr`, mIoU 84.35)의 예측을 씁니다.
+- tissue 모델 레시피는 A-1 최선(R50-BT 고정, aug v2)입니다. 지도 품질은 `data/ctx/<name>/summary.json`에 있습니다.
+- **오라클**(GT tissue로 만든 맥락)은 상한 확인용일 뿐이며 배포할 수 있는 모델이 아닙니다.
+
+## 실험 (cell, R50-BT 고정 + aug v2, seed 0; 기준 = `cell_r50bt_frz_aug2_scr` 69.54)
+
+| exp | 채널 | organ | 위치 |
+|---|---|---|---|
+| ctxp | p_ca | – | aspp |
+| ctxpd | + sdist | – | aspp |
+| ctxpdm | + dens×3 | – | aspp |
+| ctxall | + frag×2 (전체) | – | aspp |
+| ctxallorg | 전체 | ✓ | aspp |
+| ctxallorgdec | 전체 | ✓ | aspp + decoder |
+| ctxallorg_gt | 전체 (GT 맥락, 오라클) | ✓ | aspp |
+
+판정 기준은 A-2와 같습니다: ① seed 3개 평균 mF1이 기준보다 높을 것, ② 어떤 장기도 1점 넘게 떨어지지 않을 것. screening(seed 0)에서 고른 설정만 seed 1·2를 돌립니다.
+
+## 기준 모델의 경계 거리별 오류 (`scripts/a2ctx_errors.py`, val, GT CA 경계 기준)
+
+| 구간 | GT TC | GT BC | F1 TC | F1 BC | BC precision | TC→BC 혼동 | BC→TC 혼동 |
+|---|---|---|---|---|---|---|---|
+| 밖 >50 µm | 210 | 5008 | 0.202 | 0.707 | 0.651 | 0.286 | 0.112 |
+| 밖 0–50 µm | 785 | 2241 | 0.457 | 0.642 | 0.534 | **0.462** | 0.096 |
+| 안 0–50 µm | 11995 | 890 | 0.800 | 0.369 | **0.262** | 0.086 | 0.301 |
+| 안 >50 µm | 3322 | 261 | 0.810 | 0.428 | 0.316 | 0.055 | 0.245 |
+
+- 경계 바로 밖의 TC는 46%가 BC로 혼동됩니다. budding이나 EMT 세포가 이 구역에 있다는 이론(②③)과 맞습니다.
+- CA 안의 BC 예측은 26–32%만 맞습니다. BC 오검출의 대부분이 CA 안쪽의 TC입니다.
+- 경계 ±50 µm 구역에 TC 12,780개와 BC 3,131개가 몰려 있어, 맥락 정보가 가장 필요한 곳입니다.

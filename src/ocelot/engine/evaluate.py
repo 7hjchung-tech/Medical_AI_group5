@@ -18,6 +18,7 @@ from ocelot.data.dataset import OcelotDataset, collate
 from ocelot.data.labels import IGNORE_INDEX
 from ocelot.metrics.cell_f1 import CellF1
 from ocelot.metrics.tissue_miou import TissueIoU
+from ocelot.models.ctx_film import model_kwargs
 from ocelot.postprocess import cell_probs_to_points
 
 AMP_DTYPES = {"fp16": torch.float16, "bf16": torch.bfloat16, "fp32": None}
@@ -36,8 +37,9 @@ def infer(model, loader, task, amp="fp16", device="cuda"):
     dt = AMP_DTYPES[amp]
     for b in loader:
         x = b[f"{task}_img"].to(device, non_blocking=True)
+        kw = model_kwargs(model, b, device)  # A-2 ctx FiLM inputs ({} for other models)
         with torch.autocast("cuda", dtype=dt, enabled=dt is not None):
-            logits = model(x)
+            logits = model(x, **kw)
         probs = F.softmax(logits.float(), 1).half().cpu().numpy()
         for n in range(len(x)):
             tgt = b["cell_points"][n].numpy() if task == "cell" else b["tissue_mask"][n].numpy()

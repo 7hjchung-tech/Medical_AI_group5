@@ -1,0 +1,16 @@
+# A-2 ctx: R50-BT frozen, aug v2 (A-1 best) + spatial FiLM from out-of-fold tissue-context maps.
+# Channels (src/ocelot/data/tissue_ctx.py): 0 p_ca, 1 signed distance to CA boundary, 2-4 CA density σ 25/100/250 µm,
+# 5 boundary perimeter/area, 6 CA component count (fragmentation). See reports/A2ctx_notes.md for the theory map.
+_base_: ../A1/aug2/cell_r50bt_frz_aug2_scr.yaml
+exp_name: cell_r50bt_frz_aug2_ctxall_s0
+data:
+  ctx:
+    dir: data/ctx/oof_r50bt_frz_aug2   # train: out-of-fold (5 fold tissue models), val: full tissue model
+    channels: [0, 1, 2, 3, 4, 5, 6]
+model:
+  ctx_film:
+    enabled: true
+    at: [aspp]          # aspp (stride 16) and/or decoder (stride 4)
+    hidden: 64
+    organ: false        # + organ embedding (6 organs + unknown) added to the condition features
+    organ_dropout: 0.0
