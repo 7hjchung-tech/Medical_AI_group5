@@ -1,0 +1,6 @@
+# Stream B-2 color jitter off. Only this differs from baseline v1 (cell_r50bt).
+_base_: ../cell_r50bt.yaml
+exp_name: cell_r50bt_cj0_s0
+data:
+  aug:
+    color_jitter: {p: 0.0}

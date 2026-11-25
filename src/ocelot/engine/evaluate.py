@@ -174,6 +174,9 @@ def main():
     ap.add_argument("--allow-test", action="store_true")
     ap.add_argument("--sweep", action="store_true", help="cell: tune threshold_abs × min_distance on val")
     ap.add_argument("--figures", type=int, default=3, help="n best + n worst examples (0 = none)")
+    ap.add_argument("--diagnostics", action="store_true",
+                    help="cell: B-0 diagnostics (FP_BC decomposition, per organ, per CA-boundary distance bin) "
+                         "-> eval_<split>/diagnostics.{json,md}")
     args = ap.parse_args()
     if args.split == "test" and not args.allow_test:
         raise SystemExit("Test evaluation is locked. Use --allow-test only for the final evaluation.")
@@ -232,6 +235,21 @@ def main():
         per_img = [v if np.isfinite(v) else 0.0 for v in per_img]
 
     (out / "metrics.json").write_text(json.dumps(result, indent=1))
+
+    if args.diagnostics:
+        if task != "cell":
+            print("--diagnostics is cell-only; skipped")
+        else:
+            from ocelot.metrics.diagnostics import CellDiagnostics, diagnostics_to_markdown, jsonable, load_contexts
+            ctx = load_contexts(resolve(cfg["data"]["root"]), args.split, [m["id"] for m, _, _ in cache])
+            diag = CellDiagnostics()
+            for (meta, _, gt), p in zip(cache, preds):
+                diag.update(p, gt, organ=meta["organ"], context=ctx[meta["id"]])
+            dres = diag.to_dict()
+            (out / "diagnostics.json").write_text(json.dumps(jsonable(dres), indent=1))
+            report = diagnostics_to_markdown(dres, f"{cfg['exp_name']} ({args.split}, thr={th}, min_dist={md})")
+            (out / "diagnostics.md").write_text(report)
+            print(report)
     print(json.dumps({k: v for k, v in result.items() if k != "by_organ"}, indent=1))
 
     if args.figures:
