@@ -1,0 +1,3 @@
+_base_: ../../A1/cell_r50bt_frz_scr.yaml
+exp_name: cell_r50bt_frz_s2
+seed: 2
