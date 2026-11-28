@@ -8,7 +8,7 @@
 set -u
 cd "$(dirname "$0")/.."
 export PYTHONPATH=src TF_CPP_MIN_LOG_LEVEL=3
-PY=python3   # `python` may point to an interpreter without torch
+PY=${PY:-python3}   # `python` may point to an interpreter without torch (go_ctx.sh sets PY)
 QUEUE=$1
 
 exp_name() { $PY -c "import sys; sys.path.insert(0,'src'); from ocelot.utils import load_config; print(load_config('$1')['exp_name'])"; }
