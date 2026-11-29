@@ -134,9 +134,12 @@ def main(argv=None):
     loss_fn = build_loss(cfg["loss"]).to(dev)
     groups = build_param_groups(model, tc, cfg["model"].get("layer_decay"))
     freeze_encoder = cfg["model"].get("freeze_encoder", False)  # trunk frozen for the whole run
+    # A-2 next: with freeze_encoder, fine-tune only these ResNet blocks in stage 2 (e.g. [layer4]) at lr x encoder_lr_mult;
+    # BN running stats of the whole trunk stay fixed. Empty / missing = unchanged behaviour.
+    part_layers = list(cfg["model"].get("train_trunk_layers") or [])
     log.info(f"params: trainable-outside-trunk={sum(p.numel() for p in groups[0]['params']) / 1e6:.2f}M "
              f"trunk={sum(p.numel() for g_ in groups[1:] for p in g_['params']) / 1e6:.2f}M "
-             f"freeze_encoder={freeze_encoder} layer_decay={cfg['model'].get('layer_decay')}")
+             f"freeze_encoder={freeze_encoder} layer_decay={cfg['model'].get('layer_decay')} train_trunk_layers={part_layers}")
     opt = torch.optim.AdamW([{"params": g_["params"], "lr": g_["base_lr"]} for g_ in groups],
                             weight_decay=tc["weight_decay"])
     amp_dt = AMP_DTYPES[tc.get("amp", "fp16")]
@@ -169,6 +172,10 @@ def main(argv=None):
         stage = 1 if epoch < tc["epochs_stage1"] else 2
         set_encoder_trainable(model, stage == 2 and not freeze_encoder, freeze_bn)
         set_train_mode(model, 1 if freeze_encoder else stage, freeze_bn)
+        if part_layers and freeze_encoder and stage == 2:
+            for name in part_layers:
+                for prm in getattr(model.encoder.trunk().net, name).parameters():
+                    prm.requires_grad = True
         t0 = time.time()
         torch.cuda.reset_peak_memory_stats()
         run_loss, n_loss = 0.0, 0
