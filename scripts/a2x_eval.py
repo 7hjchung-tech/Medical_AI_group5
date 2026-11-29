@@ -174,16 +174,21 @@ def _components(adj):
     return c, lab
 
 
+CTX_DIR = None  # --ctx-dir: score the same models with other context maps (experiment B)
+
+
 def load_run(exp, device):
     rdir = resolve("runs") / exp
     cfg = load_config(rdir / "config.yaml")
+    if CTX_DIR and (cfg.get("data", {}).get("ctx") or {}).get("dir"):
+        cfg["data"]["ctx"]["dir"] = CTX_DIR
     model = build_model(cfg, pretrained=False).to(device).eval()
     model.load_state_dict(torch.load(rdir / "best.pt", map_location="cpu", weights_only=False)["model"])
     pp = json.loads((rdir / "postprocess.json").read_text())
     return cfg, model, (float(pp["threshold_abs"]), int(pp["min_distance"]))
 
 
-def run_method(name, exps, thrs, mds, device):
+def run_method(name, exps, thrs, mds, device, ens_only=False):
     runs = [(e, *load_run(e, device)) for e in exps if (resolve("runs") / e / "best.pt").exists()]
     if len(runs) < len(exps):
         say(f"{name}: only {len(runs)}/{len(exps)} runs found")
@@ -200,7 +205,8 @@ def run_method(name, exps, thrs, mds, device):
     names = [f"s{k} 단일" for k in range(n)] + [f"s{k} 단일+TTA" for k in range(n)] + ["앙상블", "앙상블+TTA"]
     grids = {v: {} for v in names}
     organ, slide = {}, {}
-    tc = {v: defaultdict(lambda: np.zeros(2, np.int64)) for v in names[: 2 * n]}  # (region|bud) -> [found, total]
+    active = set(names[2 * n:]) if ens_only else set(names)   # ens_only: score only the two ensembles
+    tc = {v: defaultdict(lambda: np.zeros(2, np.int64)) for v in names[: 2 * n] if v in active}  # region -> [found, total]
     seen = 0
     for b in make_loader(cfg, "val"):
         outs = [probs_pair(r[2], b, device, dt) for r in runs]
@@ -214,6 +220,8 @@ def run_method(name, exps, thrs, mds, device):
             gt = np.asarray(b["cell_points"][i].numpy(), np.float64).reshape(-1, 3)
             reg, bud = tc_regions(root, sid, pairs[sid], gt)
             for v, p in zip(names, maps):
+                if v not in active:
+                    continue
                 pr = p[i].half().cpu().numpy().astype(np.float32)   # same rounding as engine/evaluate.infer
                 g = np.zeros((len(thrs), len(mds), 2, 3), np.int64)
                 cand = {md: peaks(pr, md, min(thrs)) for md in mds}
@@ -251,6 +259,8 @@ def summarize(res):
     out = {}
     for vi, v in enumerate(res["names"]):
         g = res["grids"][v]
+        if not g:
+            continue
         S = sum(g[i] for i in ids)
         row = {}
         if vi < 2 * n:
@@ -277,20 +287,29 @@ def summarize(res):
     return out
 
 
+def nm_missing(summ, allres, name):
+    n = allres[name]["n"]
+    return any(v not in summ[name] for v in allres[name]["names"][:2 * n])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--thr", type=float, nargs="+", default=[0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6])
     ap.add_argument("--md", type=int, nargs="+", default=[7, 9, 11, 13, 15, 17])
     ap.add_argument("--out", default="runs/a2x_eval.json")
+    ap.add_argument("--ctx-dir", default=None, help="override data.ctx.dir of every ctx model (e.g. data/ctx/oof_r50bt_frz_ttaval)")
+    ap.add_argument("--ens-only", nargs="*", default=[], help="method names scored only as seed ensembles")
     ap.add_argument("--methods", nargs="*", default=None,
                     help="name=exp_s0,exp_s1,exp_s2 ... ; the first one is the reference (default: base, ctx)")
     args = ap.parse_args()
+    global CTX_DIR
+    CTX_DIR = args.ctx_dir
     device = "cuda" if torch.cuda.is_available() else "cpu"
     methods = dict(m.split("=", 1) for m in args.methods) if args.methods else None
     methods = {k: v.split(",") for k, v in methods.items()} if methods else METHODS
     allres, summ = {}, {}
     for name, exps in methods.items():
-        r = run_method(name, exps, args.thr, args.md, device)
+        r = run_method(name, exps, args.thr, args.md, device, ens_only=name in args.ens_only)
         if r is not None:
             allres[name] = r
             summ[name] = summarize(r)
@@ -306,11 +325,15 @@ def main():
         names = allres[name]["names"]
         for label, vs in (("단일", names[:n]), ("단일+TTA", names[n:2 * n]), ("seed 앙상블", [names[2 * n]]),
                           ("seed 앙상블+TTA", [names[2 * n + 1]])):
+            vs = [v for v in vs if v in s]
+            if not vs:
+                continue
             rp = [s[v]["run_pp"] for v in vs if "run_pp" in s[v]]
             say(f"| {name} | {label} | " + (f"{np.mean(rp):.2f}" if rp else "–") +
                 f" | {np.mean([s[v]['cross_pp'] for v in vs]):.2f} | {np.mean([s[v]['allval_pp'] for v in vs]):.2f} |")
     say("\nseed별 (run 후처리): " + " | ".join(
-        f"{name} {v} {s[v]['run_pp']:.2f}" for name, s in summ.items() for v in allres[name]["names"][:2 * allres[name]["n"]]))
+        f"{name} {v} {s[v]['run_pp']:.2f}" for name, s in summ.items() for v in allres[name]["names"][:2 * allres[name]["n"]]
+        if v in s))
     for name, s in summ.items():
         for v, row in s.items():
             say(f"{name} {v}: 교차 고른 값 {row['cross_picks']} | val 전체 {row['allval_pick']}")
@@ -319,7 +342,7 @@ def main():
     ref = names_m[0]
     for name in names_m[1:]:
         n = allres[name]["n"]
-        if allres[ref]["n"] != n:
+        if allres[ref]["n"] != n or nm_missing(summ, allres, name) or nm_missing(summ, allres, ref):
             say(f"\n(장기별 비교 생략: {ref} {allres[ref]['n']} seeds vs {name} {n} seeds)")
             continue
         nr, nm = allres[ref]["names"], allres[name]["names"]
@@ -350,6 +373,9 @@ def main():
         n = allres[name]["n"]
         names = allres[name]["names"]
         for label, vs in (("단일", names[:n]), ("단일+TTA", names[n:2 * n])):
+            vs = [v for v in vs if v in allres[name]["tc"]]
+            if not vs:
+                continue
             cells = []
             for k in keys:
                 f = sum(allres[name]["tc"][v].get(k, [0, 0])[0] for v in vs)
