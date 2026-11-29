@@ -1,0 +1,5 @@
+# A-2 next (tcw20) on the adopted tissue-context FiLM (ctxallorgdec), seed 0
+_base_: ../A2ctx/v1/cell_r50bt_frz_ctxallorgdec_s0.yaml
+exp_name: cell_r50bt_frz_ctxallorgdec_tcw20_s0
+loss:
+  alpha: [1.0, 2.0, 1.0]   # focal per-class weight (bg, TC, BC): TC x2

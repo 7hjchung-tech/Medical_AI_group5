@@ -1,0 +1,5 @@
+# A-2 next (l4c768): layer4 fine-tuning + train crop 768, seed 0
+_base_: cell_r50bt_frz_ctxallorgdec_l4ft_s0.yaml
+exp_name: cell_r50bt_frz_ctxallorgdec_l4c768_s0
+data:
+  crop_size: 768

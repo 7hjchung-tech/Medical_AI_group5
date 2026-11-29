@@ -1,0 +1,3 @@
+_base_: cell_r50bt_frz_ctxallorgdec_tcw20_s0.yaml
+exp_name: cell_r50bt_frz_ctxallorgdec_tcw20_s2
+seed: 2
